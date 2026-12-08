@@ -1,18 +1,18 @@
 package cn.lili.modules.member.entity.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
 
-import javax.validation.constraints.Max;
-import javax.validation.constraints.Min;
-import javax.validation.constraints.NotNull;
-import javax.validation.constraints.Size;
 import java.util.Date;
 
 /**
- * 会员信息修改DTO
+ * 客户信息修改DTO
  *
  * @author Bulbasaur
  * @since 2020/12/11 14:39
@@ -21,31 +21,31 @@ import java.util.Date;
 public class MemberEditDTO {
 
 
-    @ApiModelProperty(value = "昵称", required = true)
-    @Size(min = 2, max = 20, message = "会员昵称必须为2到20位之间")
+    @Schema(description = "昵称", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Size(min = 2, max = 20, message = "客户昵称必须为2到20位之间")
     private String nickName;
 
-    @ApiModelProperty(value = "会员地址ID")
+    @Schema(description = "客户地址ID")
     private String regionId;
 
-    @ApiModelProperty(value = "会员地址")
+    @Schema(description = "客户地址")
     private String region;
 
     @Min(message = "必须为数字且1为男,0为女", value = 0)
     @Max(message = "必须为数字且1为男,0为女", value = 1)
-    @NotNull(message = "会员性别不能为空")
-    @ApiModelProperty(value = "会员性别,1为男，0为女", required = true)
+    @NotNull(message = "客户性别不能为空")
+    @Schema(description = "客户性别,1为男，0为女", requiredMode = Schema.RequiredMode.REQUIRED)
     private Integer sex;
 
     @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
-  @DateTimeFormat(pattern = "yyyy-MM-dd")
-    @ApiModelProperty(value = "会员生日")
+    @DateTimeFormat(pattern = "yyyy-MM-dd")
+    @Schema(description = "客户生日")
     private Date birthday;
 
-    @ApiModelProperty(value = "详细地址")
+    @Schema(description = "详细地址")
     private String address;
 
-    @ApiModelProperty(value = "会员头像")
+    @Schema(description = "客户头像")
     private String face;
 
 }

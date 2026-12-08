@@ -1,5 +1,7 @@
 package cn.lili.controller.passport;
 
+import cn.lili.cache.limit.annotation.LimitPoint;
+import cn.lili.cache.limit.enums.LimitTypeEnums;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.enums.ResultUtil;
 import cn.lili.common.exception.ServiceException;
@@ -10,49 +12,57 @@ import cn.lili.common.vo.ResultMessage;
 import cn.lili.modules.member.entity.dos.Member;
 import cn.lili.modules.member.entity.dto.MemberEditDTO;
 import cn.lili.modules.member.entity.enums.QRCodeLoginSessionStatusEnum;
+import cn.lili.modules.member.entity.vo.ImUserDetailVO;
 import cn.lili.modules.member.entity.vo.QRLoginResultVo;
 import cn.lili.modules.member.service.MemberService;
+import cn.lili.modules.member.service.MemberShareRegisterService;
+import cn.lili.modules.member.service.MemberShareLogService;
 import cn.lili.modules.sms.SmsUtil;
 import cn.lili.modules.verification.entity.enums.VerificationEnums;
 import cn.lili.modules.verification.service.VerificationService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiImplicitParam;
-import io.swagger.annotations.ApiImplicitParams;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.async.DeferredResult;
 
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotNull;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 买家端,会员接口
+ * 买家端,客户接口
  *
  * @author Chopper
  * @since 2020/11/16 10:07 下午
  */
 @Slf4j
 @RestController
-@Api(tags = "买家端,会员接口")
+@Tag(name = "买家端,客户接口")
 @RequestMapping("/buyer/passport/member")
+@RequiredArgsConstructor
 public class MemberBuyerController {
 
-    @Autowired
-    private MemberService memberService;
-    @Autowired
-    private SmsUtil smsUtil;
-    @Autowired
-    private VerificationService verificationService;
+    /** 会员服务 */
+    private final MemberService memberService;
+    /** 短信发送工具 */
+    private final SmsUtil smsUtil;
+    /** 验证码校验服务 */
+    private final VerificationService verificationService;
+    /** 会员分享日志服务 */
+    private final MemberShareLogService memberShareLogService;
+    /** 会员分享注册服务 */
+    private final MemberShareRegisterService memberShareRegisterService;
 
 
-    @ApiOperation(value = "web-获取登录二维码")
-    @PostMapping(value = "/pc_session", produces = "application/json;charset=UTF-8")
+    @Operation(summary = "web-获取登录二维码")
+    @PostMapping("/pc_session")
     public ResultMessage<Object> createPcSession() {
         return ResultUtil.data(memberService.createPcSession());
     }
@@ -65,8 +75,8 @@ public class MemberBuyerController {
      * @param beforeSessionStatus 上次记录的session状态
      * @return
      */
-    @ApiOperation(value = "web-二维码登录")
-    @PostMapping(value = "/session_login/{token}", produces = "application/json;charset=UTF-8")
+    @Operation(summary = "web-二维码登录")
+    @PostMapping("/session_login/{token}")
     public Object loginWithSession(@PathVariable("token") String token, Integer beforeSessionStatus) {
         log.info("receive login with session key {}", token);
         ResponseEntity<ResultMessage<Object>> timeoutResponseEntity =
@@ -110,49 +120,58 @@ public class MemberBuyerController {
         return deferredResult;
     }
 
-    @ApiOperation(value = "app扫码")
-    @PostMapping(value = "/app_scanner", produces = "application/json;charset=UTF-8")
+    @Operation(summary = "app扫码")
+    @PostMapping("/app_scanner")
     public ResultMessage<Object> appScanner(String token) {
         return ResultUtil.data(memberService.appScanner(token));
     }
 
 
-    @ApiOperation(value = "app扫码-登录确认：同意/拒绝")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "token", value = "sessionToken", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "code", value = "操作：0拒绝登录，1同意登录", required = true, paramType = "query")
+    @Operation(summary = "app扫码-登录确认：同意/拒绝")
+    @Parameters({
+            @Parameter(name = "token", description = "sessionToken", required = true),
+            @Parameter(name = "code", description = "操作：0拒绝登录，1同意登录", required = true)
     })
-    @PostMapping(value = "/app_confirm", produces = "application/json;charset=UTF-8")
+    @PostMapping("/app_confirm")
     public ResultMessage<Object> appSConfirm(String token, Integer code) {
         boolean flag = memberService.appSConfirm(token, code);
         return flag ? ResultUtil.success() : ResultUtil.error(ResultCode.ERROR);
     }
 
 
-    @ApiOperation(value = "登录接口")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "username", value = "用户名", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "password", value = "密码", required = true, paramType = "query")
+    @LimitPoint(name = "buyer_login", key = "buyer_login:", period = 60, limit = 20, limitType = LimitTypeEnums.IP)
+    @Operation(summary = "登录接口")
+    @Parameters({
+            @Parameter(name = "username", description = "用户名", required = true),
+            @Parameter(name = "password", description = "密码", required = true)
     })
     @PostMapping("/userLogin")
     public ResultMessage<Object> userLogin(@NotNull(message = "用户名不能为空") @RequestParam String username,
                                            @NotNull(message = "密码不能为空") @RequestParam String password,
                                            @RequestHeader String uuid) {
         verificationService.check(uuid, VerificationEnums.LOGIN);
-        return ResultUtil.data(this.memberService.usernameLogin(username, password));
+        try {
+            return ResultUtil.data(this.memberService.usernameLogin(username, password));
+        } catch (ServiceException e) {
+            if (ResultCode.USER_PASSWORD_ERROR.equals(e.getResultCode()) || ResultCode.USER_PASSWORD_ERROR_LOCKED.equals(e.getResultCode())) {
+                return ResultUtil.error(e.getResultCode().code(), e.getMessage());
+            }
+            throw e;
+        }
     }
 
-    @ApiOperation(value = "注销接口")
+    @Operation(summary = "注销接口")
     @PostMapping("/logout")
     public ResultMessage<Object> logout() {
         this.memberService.logout(UserEnums.MEMBER);
         return ResultUtil.success();
     }
 
-    @ApiOperation(value = "短信登录接口")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "mobile", value = "手机号", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "code", value = "验证码", required = true, paramType = "query")
+    @LimitPoint(name = "buyer_sms_login", key = "buyer_sms_login:", period = 60, limit = 20, limitType = LimitTypeEnums.IP)
+    @Operation(summary = "短信登录接口")
+    @Parameters({
+            @Parameter(name = "mobile", description = "手机号", required = true),
+            @Parameter(name = "code", description = "验证码", required = true)
     })
     @PostMapping("/smsLogin")
     public ResultMessage<Object> smsLogin(@NotNull(message = "手机号为空") @RequestParam String mobile,
@@ -165,24 +184,31 @@ public class MemberBuyerController {
         }
     }
 
-    @ApiOperation(value = "绑定手机号")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "username", value = "用户名", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "mobile", value = "手机号", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "code", value = "验证码", required = true, paramType = "query"),
+    /**
+     * 当前登录用户绑定手机号
+     *
+     * @param mobile 新手机号
+     * @param code 短信验证码
+     * @param uuid 客户端UUID
+     * @return 绑定结果
+     */
+    @Operation(summary = "绑定手机号")
+    @Parameters({
+            @Parameter(name = "mobile", description = "手机号", required = true),
+            @Parameter(name = "code", description = "验证码", required = true)
     })
     @PostMapping("/bindMobile")
-    public ResultMessage<Object> bindMobile(@NotNull(message = "用户名不能为空") @RequestParam String username,
-                                            @NotNull(message = "手机号为空") @RequestParam String mobile,
+    public ResultMessage<Object> bindMobile(@NotNull(message = "手机号为空") @RequestParam String mobile,
                                             @NotNull(message = "验证码为空") @RequestParam String code,
                                             @RequestHeader String uuid) {
+        AuthUser currentUser = UserContext.requireCurrentUser();
         if (smsUtil.verifyCode(mobile, VerificationEnums.BIND_MOBILE, uuid, code)) {
-            Member member = memberService.findByUsername(username);
-            Member memberByMobile = memberService.findByMobile(mobile);
+            Member member = memberService.getById(currentUser.getId());
             if (member == null) {
                 throw new ServiceException(ResultCode.USER_NOT_EXIST);
             }
-            if(memberByMobile != null){
+            Member memberByMobile = memberService.findByMobile(mobile);
+            if (memberByMobile != null) {
                 throw new ServiceException(ResultCode.USER_MOBILE_REPEATABLE_ERROR);
             }
             return ResultUtil.data(memberService.changeMobile(member.getId(), mobile));
@@ -191,39 +217,44 @@ public class MemberBuyerController {
         }
     }
 
-    @ApiOperation(value = "注册用户")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "username", value = "用户名", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "password", value = "密码", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "mobilePhone", value = "手机号", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "code", value = "验证码", required = true, paramType = "query")
+    @LimitPoint(name = "buyer_register", key = "buyer_register:", period = 60, limit = 10, limitType = LimitTypeEnums.IP)
+    @Operation(summary = "注册用户")
+    @Parameters({
+            @Parameter(name = "username", description = "用户名", required = true),
+            @Parameter(name = "password", description = "密码", required = true),
+            @Parameter(name = "mobilePhone", description = "手机号", required = true),
+            @Parameter(name = "shareCode", description = "分享码", required = false)
     })
     @PostMapping("/register")
     public ResultMessage<Object> register(@NotNull(message = "用户名不能为空") @RequestParam String username,
                                           @NotNull(message = "密码不能为空") @RequestParam String password,
                                           @NotNull(message = "手机号为空") @RequestParam String mobilePhone,
                                           @RequestHeader String uuid,
-                                          @NotNull(message = "验证码不能为空") @RequestParam String code) {
+                                          @NotNull(message = "验证码不能为空") @RequestParam String code,
+                                          @RequestParam(required = false) String shareCode) {
 
         if (smsUtil.verifyCode(mobilePhone, VerificationEnums.REGISTER, uuid, code)) {
-            return ResultUtil.data(memberService.register(username, password, mobilePhone));
+            return ResultUtil.data(memberService.register(username, password, mobilePhone, shareCode));
         } else {
             throw new ServiceException(ResultCode.VERIFICATION_SMS_CHECKED_ERROR);
         }
 
     }
 
-    @ApiOperation(value = "获取当前登录用户接口")
+   
+
+    @Operation(summary = "获取当前登录用户接口")
     @GetMapping
     public ResultMessage<Member> getUserInfo() {
 
         return ResultUtil.data(memberService.getUserInfo());
     }
 
-    @ApiOperation(value = "通过短信重置密码")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "mobile", value = "手机号", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "password", value = "是否保存登录", required = true, paramType = "query")
+    @LimitPoint(name = "buyer_reset_mobile", key = "buyer_reset_mobile:", period = 60, limit = 10, limitType = LimitTypeEnums.IP)
+    @Operation(summary = "通过短信重置密码")
+    @Parameters({
+            @Parameter(name = "mobile", description = "手机号", required = true),
+            @Parameter(name = "password", description = "是否保存登录", required = true)
     })
     @PostMapping("/resetByMobile")
     public ResultMessage<Member> resetByMobile(@NotNull(message = "手机号为空") @RequestParam String mobile,
@@ -231,7 +262,7 @@ public class MemberBuyerController {
                                                @RequestHeader String uuid) {
         //校验短信验证码是否正确
         if (smsUtil.verifyCode(mobile, VerificationEnums.FIND_USER, uuid, code)) {
-            //校验是否通过手机号可获取会员,存在则将会员信息存入缓存，有效时间3分钟
+            //校验是否通过手机号可获取客户,存在则将客户信息存入缓存，有效时间3分钟
             memberService.findByMobile(uuid, mobile);
             return ResultUtil.success();
         } else {
@@ -239,9 +270,10 @@ public class MemberBuyerController {
         }
     }
 
-    @ApiOperation(value = "修改密码")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "password", value = "是否保存登录", required = true, paramType = "query")
+    @LimitPoint(name = "buyer_reset_password", key = "buyer_reset_password:", period = 60, limit = 10, limitType = LimitTypeEnums.IP)
+    @Operation(summary = "修改密码")
+    @Parameters({
+            @Parameter(name = "password", description = "是否保存登录", required = true)
     })
     @PostMapping("/resetPassword")
     public ResultMessage<Object> resetByMobile(@NotNull(message = "密码为空") @RequestParam String password, @RequestHeader String uuid) {
@@ -249,17 +281,17 @@ public class MemberBuyerController {
         return ResultUtil.data(memberService.resetByMobile(uuid, password));
     }
 
-    @ApiOperation(value = "修改用户自己资料")
+    @Operation(summary = "修改用户自己资料")
     @PutMapping("/editOwn")
     public ResultMessage<Member> editOwn(MemberEditDTO memberEditDTO) {
 
         return ResultUtil.data(memberService.editOwn(memberEditDTO));
     }
 
-    @ApiOperation(value = "修改密码")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "password", value = "旧密码", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "newPassword", value = "新密码", required = true, paramType = "query")
+    @Operation(summary = "修改密码")
+    @Parameters({
+            @Parameter(name = "password", description = "旧密码", required = true),
+            @Parameter(name = "newPassword", description = "新密码", required = true)
     })
     @PutMapping("/modifyPass")
     public ResultMessage<Member> modifyPass(@NotNull(message = "旧密码不能为空") @RequestParam String password,
@@ -267,18 +299,18 @@ public class MemberBuyerController {
         return ResultUtil.data(memberService.modifyPass(password, newPassword));
     }
 
-    @ApiOperation(value = "初始设置密码")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "newPassword", value = "新密码", required = true, paramType = "query")
+    @Operation(summary = "初始设置密码")
+    @Parameters({
+            @Parameter(name = "newPassword", description = "新密码", required = true)
     })
     @PutMapping("/canInitPassword")
     public ResultMessage<Object> canInitPassword() {
         return ResultUtil.data(memberService.canInitPass());
     }
 
-    @ApiOperation(value = "初始设置密码")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "newPassword", value = "新密码", required = true, paramType = "query")
+    @Operation(summary = "初始设置密码")
+    @Parameters({
+            @Parameter(name = "newPassword", description = "新密码", required = true)
     })
     @PutMapping("/initPassword")
     public ResultMessage<Object> initPassword(@NotNull(message = "密码不能为空") @RequestParam String password) {
@@ -286,31 +318,51 @@ public class MemberBuyerController {
         return ResultUtil.success();
     }
 
-    @ApiOperation(value = "注销账号")
+    @Operation(summary = "注销账号")
     @PutMapping("/cancellation")
     public ResultMessage<Member> cancellation() {
         memberService.cancellation();
         return ResultUtil.success();
     }
 
-    @ApiOperation(value = "刷新token")
+    @LimitPoint(name = "buyer_refresh_token", key = "buyer_refresh_token:", period = 60, limit = 60, limitType = LimitTypeEnums.IP)
+    @Operation(summary = "刷新token")
     @GetMapping("/refresh/{refreshToken}")
     public ResultMessage<Object> refreshToken(@NotNull(message = "刷新token不能为空") @PathVariable String refreshToken) {
         return ResultUtil.data(this.memberService.refreshToken(refreshToken));
     }
 
     @GetMapping("/getImUser")
-    @ApiOperation(value = "获取用户信息")
+    @Operation(summary = "获取用户信息")
     public ResultMessage<Member> getImUser() {
         AuthUser authUser = UserContext.getCurrentUser();
         return ResultUtil.data(memberService.getById(authUser.getId()));
     }
 
     @GetMapping("/getImUserDetail/{memberId}")
-    @ApiImplicitParam(name = "memberId", value = "店铺Id", required = true, dataType = "String", paramType = "path")
-    @ApiOperation(value = "获取用户信息")
-    public ResultMessage<Member> getImUserDetail(@PathVariable String memberId) {
-        return ResultUtil.data(memberService.getById(memberId));
+    @Parameter(name = "memberId", description = "会员Id", required = true)
+    @Operation(summary = "获取IM用户信息（仅昵称/头像等公开字段）")
+    public ResultMessage<ImUserDetailVO> getImUserDetail(@PathVariable String memberId) {
+        Member member = memberService.getById(memberId);
+        if (member == null) {
+            throw new ServiceException(ResultCode.USER_NOT_EXIST);
+        }
+        return ResultUtil.data(new ImUserDetailVO(member));
+    }
+
+    @Operation(summary = "分享商城页面赠送经验值")
+    @PostMapping("/share/mall")
+    public ResultMessage<Object> shareMall() {
+        AuthUser currentUser = UserContext.requireCurrentUser();
+        memberShareLogService.saveShareAndGrantExperience(currentUser.getId(), "MALL", "MALL_HOME", null);
+        return ResultUtil.success();
+    }
+
+    @Operation(summary = "获取分享注册码")
+    @GetMapping("/share/register/code")
+    public ResultMessage<String> getRegisterShareCode() {
+        AuthUser currentUser = UserContext.requireCurrentUser();
+        return ResultUtil.data(memberShareRegisterService.getOrCreateRegisterShareCode(currentUser.getId()));
     }
 
 }

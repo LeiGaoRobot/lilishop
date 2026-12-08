@@ -1,11 +1,10 @@
 package cn.lili.modules.goods.service;
 
-
 import cn.lili.modules.goods.entity.dos.Category;
 import cn.lili.modules.goods.entity.dto.CategorySearchParams;
 import cn.lili.modules.goods.entity.vos.CategoryVO;
-import com.baomidou.mybatisplus.extension.service.IService;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -15,8 +14,23 @@ import java.util.Map;
  * @author pikachu
  * @since 2020-03-02 16:44:56
  */
-public interface CategoryService extends IService<Category> {
+public interface CategoryService {
 
+    /**
+     * 根据ID查询商品分类
+     *
+     * @param id 分类ID
+     * @return 商品分类
+     */
+    Category getById(String id);
+
+    /**
+     * 根据ID集合批量查询商品分类
+     *
+     * @param ids 分类ID集合
+     * @return 商品分类列表
+     */
+    List<Category> listByIds(Collection<String> ids);
 
     /**
      * 管理端获取所有分类
@@ -30,8 +44,8 @@ public interface CategoryService extends IService<Category> {
     /**
      * 获取分类
      *
-     * @param id
-     * @return
+     * @param id 分类ID
+     * @return 商品分类
      */
     Category getCategoryById(String id);
 
@@ -46,7 +60,8 @@ public interface CategoryService extends IService<Category> {
     /**
      * 根据分类id集合获取所有分类根据层级排序
      *
-     * @param ids 分类ID集合
+     * @param ids     分类ID集合
+     * @param columns 查询字段
      * @return 商品分类列表
      */
     List<Map<String, Object>> listMapsByIdsOrderByLevel(List<String> ids, String columns);
@@ -84,6 +99,14 @@ public interface CategoryService extends IService<Category> {
     List<String> getCategoryNameByIds(List<String> ids);
 
     /**
+     * 按 categoryPath（逗号分隔 ID）解析分类名称，顺序与 level 一致。
+     *
+     * @param categoryPath 如 {@code id1,id2,id3}
+     * @return 分类名称列表，path 为空或未命中时返回空列表
+     */
+    List<String> getCategoryNamesByPath(String categoryPath);
+
+    /**
      * 获取商品分类list
      *
      * @param category 分类
@@ -103,7 +126,6 @@ public interface CategoryService extends IService<Category> {
      * 修改商品分类
      *
      * @param category 商品分类信息
-     * @return 修改结果
      */
     void updateCategory(Category category);
 

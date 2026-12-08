@@ -1,7 +1,9 @@
 package cn.lili.modules.promotion.entity.vos.kanjia;
 
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+
+import java.math.BigDecimal;
 
 /**
  * 砍价商品视图对象
@@ -12,19 +14,19 @@ import lombok.Data;
 @Data
 public class KanjiaActivityGoodsListVO {
 
-    @ApiModelProperty(value = "砍价活动商品id")
+    @Schema(description = "砍价活动商品id")
     private String id;
 
-    @ApiModelProperty(value = "货品名称")
+    @Schema(description = "货品名称")
     private String goodsName;
 
-    @ApiModelProperty(value = "缩略图")
+    @Schema(description = "缩略图")
     private String thumbnail;
 
-    @ApiModelProperty(value = "最低购买金额")
-    private Double purchasePrice;
+    @Schema(description = "最低购买金额（元）")
+    private BigDecimal purchasePrice;
 
-    @ApiModelProperty(value = "活动库存")
+    @Schema(description = "活动库存")
     private Integer stock;
 
 }

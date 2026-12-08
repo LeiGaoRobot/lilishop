@@ -1,6 +1,7 @@
 package cn.lili.modules.store.entity.dto;
 
-import io.swagger.annotations.ApiModelProperty;
+import java.math.BigDecimal;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -17,34 +18,34 @@ public class BillDTO implements Serializable {
     private static final long serialVersionUID = 4441580387361184989L;
 
 
-    @ApiModelProperty(value = "结算周期内订单付款总金额")
-    private Double orderPrice;
+    @Schema(description = "结算周期内订单付款总金额，单位元")
+    private BigDecimal orderPrice;
 
-    @ApiModelProperty(value = "退单金额")
-    private Double refundPrice;
+    @Schema(description = "退单金额，单位元")
+    private BigDecimal refundPrice;
 
-    @ApiModelProperty(value = "平台收取佣金")
-    private Double commissionPrice;
+    @Schema(description = "平台收取佣金，单位元")
+    private BigDecimal commissionPrice;
 
-    @ApiModelProperty(value = "退单产生退还佣金金额")
-    private Double refundCommissionPrice;
+    @Schema(description = "退单产生退还佣金金额，单位元")
+    private BigDecimal refundCommissionPrice;
 
-    @ApiModelProperty(value = "分销返现支出")
-    private Double distributionCommission;
+    @Schema(description = "分销返现支出，单位元")
+    private BigDecimal distributionCommission;
 
-    @ApiModelProperty(value = "分销订单退还，返现佣金返还")
-    private Double distributionRefundCommission;
+    @Schema(description = "分销订单退还，返现佣金返还，单位元")
+    private BigDecimal distributionRefundCommission;
 
-    @ApiModelProperty(value = "平台优惠券补贴")
-    private Double siteCouponCommission;
+    @Schema(description = "平台优惠券补贴，单位元")
+    private BigDecimal siteCouponCommission;
 
-    @ApiModelProperty(value = "退货平台优惠券补贴返还")
-    private Double siteCouponRefundCommission;
+    @Schema(description = "退货平台优惠券补贴返还，单位元")
+    private BigDecimal siteCouponRefundCommission;
 
-    @ApiModelProperty(value = "平台优惠券 使用金额")
-    private Double siteCouponPrice;
+    @Schema(description = "平台优惠券 使用金额，单位元")
+    private BigDecimal siteCouponPrice;
 
-    @ApiModelProperty(value = "平台优惠券 返点")
+    @Schema(description = "平台优惠券 返点")
     private Double siteCouponPoint;
 
 }

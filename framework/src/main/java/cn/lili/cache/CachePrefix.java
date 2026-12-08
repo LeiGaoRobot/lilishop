@@ -26,12 +26,12 @@ public enum CachePrefix {
 
 
     /**
-     * 会员分布数据
+     * 客户分布数据
      */
     MEMBER_DISTRIBUTION,
 
     /**
-     * 在线会员统计
+     * 在线客户统计
      */
     ONLINE_MEMBER,
 
@@ -48,7 +48,7 @@ public enum CachePrefix {
      */
     CONNECT_RESULT,
     /**
-     * 微信联合登陆 session key
+     * 微信联合登录 session key
      */
     SESSION_KEY,
     /**
@@ -217,17 +217,11 @@ public enum CachePrefix {
      */
     PROMOTION_GOODS,
 
-    /*** 单品立减 */
-    STORE_ID_MINUS,
-
-    /*** 第二件半价 */
-    STORE_ID_HALF_PRICE,
-
     /*** 满优惠 */
     STORE_ID_FULL_DISCOUNT,
 
     /**
-     * 秒杀活动活动缓存key前缀
+     * 秒杀活动缓存key前缀
      */
     STORE_ID_SECKILL,
 
@@ -241,7 +235,7 @@ public enum CachePrefix {
      */
     STORE_ID_EXCHANGE,
     /**
-     * 会员领取标记
+     * 客户领取标记
      */
     MEMBER_COUPON_SIGN,
 
@@ -355,12 +349,12 @@ public enum CachePrefix {
     HOT_WORD,
 
     /**
-     * 会员积分
+     * 客户积分
      */
     MEMBER_POINT,
 
     /**
-     * 会员积分
+     * 客户积分
      */
     POINT_ORDER,
 
@@ -453,6 +447,10 @@ public enum CachePrefix {
      * 邀请人
      */
     INVITER,
+    /**
+     * 邀请分享码
+     */
+    INVITER_SHARE_CODE,
 
     /**
      * 找回手机
@@ -519,7 +517,50 @@ public enum CachePrefix {
      * @param str
      * @return
      */
-    QR_CODE_LOGIN_SESSION;
+    QR_CODE_LOGIN_SESSION,
+    WX_CHANNELS_THIRD_CATEGORY,
+
+    //直播相关内容
+    /**
+     * 直播用户详情
+     */
+    LIVE_USER_DETAIL,
+    /**
+     * 直播商品列表
+     */
+    LIVE_GOODS_LIST,
+    /**
+     * 直播商品热度
+     */
+    LIVE_GOODS_POPULARITY,
+    /**
+     * 直播详情
+     */
+    LIVE_DETAIL,
+
+    /**
+     * 直播评论数
+     */
+    LIVE_ACTIVITY_COMMENT,
+
+    /**
+     * 直播评论用户
+     */
+    LIVE_ACTIVITY_COMMENT_USER,
+
+    /**
+     * 直播查看人数
+     */
+    LIVE_ACTIVITY_VIEW,
+
+    /**
+     * 直播优惠券列表
+     */
+    LIVE_COUPON_LIST,
+    /**
+     * 招募邀请 pending token（关闭线上入口时自动申请用）
+     */
+    RECRUIT_PENDING_TOKEN;
 
 
     public static String removePrefix(String str) {
@@ -566,5 +607,15 @@ public enum CachePrefix {
      */
     public String getPrefix(UserEnums user, String customPrefix) {
         return "{" + this.name() + "_" + user.name() + "}_" + customPrefix + "_";
+    }
+
+    /**
+     * 通用获取缓存key值
+     *
+     * @param key 缓存key值
+     * @return 缓存key值
+     */
+    public String getPrefix(String key) {
+        return "{" + this.name() + "}_" + key;
     }
 }

@@ -6,15 +6,15 @@ import cn.lili.modules.promotion.entity.enums.CouponTypeEnum;
 import cn.lili.modules.promotion.entity.enums.MemberCouponStatusEnum;
 import cn.lili.modules.promotion.entity.enums.PromotionsScopeTypeEnum;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.io.Serializable;
-import java.util.Date;
+import java.math.BigDecimal;
 
 /**
- * 会员优惠券查询通用类
+ * 客户优惠券查询通用类
  *
  * @author paulG
  * @since 2020/8/14
@@ -27,16 +27,16 @@ public class MemberCouponSearchParams extends BasePromotionsSearchParams impleme
 
     private static final String PRICE_COLUMN = "price";
 
-    @ApiModelProperty(value = "优惠券id")
+    @Schema(description = "优惠券id")
     private String couponId;
 
-    @ApiModelProperty(value = "优惠券名称")
+    @Schema(description = "优惠券名称")
     private String couponName;
 
-    @ApiModelProperty(value = "会员id")
+    @Schema(description = "客户id")
     private String memberId;
 
-    @ApiModelProperty(value = "会员名称")
+    @Schema(description = "客户名称")
     private String memberName;
 
     /**
@@ -44,29 +44,32 @@ public class MemberCouponSearchParams extends BasePromotionsSearchParams impleme
      *
      * @see CouponTypeEnum
      */
-    @ApiModelProperty(value = "活动类型")
+    @Schema(description = "活动类型")
     private String couponType;
     /**
      * @see PromotionsScopeTypeEnum
      */
-    @ApiModelProperty(value = "关联范围类型")
+    @Schema(description = "关联范围类型")
     private String scopeType;
-    @ApiModelProperty(value = "范围关联的id")
+    @Schema(description = "范围关联的id")
     private String scopeId;
-    @ApiModelProperty(value = "面额,可以为范围，如10_1000")
+    @Schema(description = "面额,可以为范围，如10_1000")
     private String price;
     /**
      * @see CouponGetEnum
      */
-    @ApiModelProperty(value = "优惠券类型，分为免费领取和活动赠送")
+    @Schema(description = "优惠券类型，分为免费领取和活动赠送")
     private String getType;
     /**
      * @see MemberCouponStatusEnum
      */
-    @ApiModelProperty(value = "会员优惠券状态")
+    @Schema(description = "客户优惠券状态")
     private String memberCouponStatus;
-    @ApiModelProperty(value = "消费门槛")
-    private Double consumeThreshold;
+    @Schema(description = "消费门槛（元）")
+    private BigDecimal consumeThreshold;
+
+    @Schema(description = "领取来源直播间ID")
+    private String liveRoomId;
 
 
     @Override
@@ -93,6 +96,9 @@ public class MemberCouponSearchParams extends BasePromotionsSearchParams impleme
         if (CharSequenceUtil.isNotEmpty(memberCouponStatus)) {
             queryWrapper.eq("member_coupon_status", MemberCouponStatusEnum.valueOf(memberCouponStatus).name());
         }
+        if (CharSequenceUtil.isNotEmpty(liveRoomId)) {
+            queryWrapper.eq("live_room_id", liveRoomId);
+        }
         if (CharSequenceUtil.isNotEmpty(price)) {
             String[] s = price.split("_");
             if (s.length > 1) {
@@ -100,12 +106,6 @@ public class MemberCouponSearchParams extends BasePromotionsSearchParams impleme
             } else {
                 queryWrapper.ge(PRICE_COLUMN, s[0]);
             }
-        }
-        if (this.getStartTime() != null) {
-            queryWrapper.ge("start_time", new Date(this.getEndTime()));
-        }
-        if (this.getEndTime() != null) {
-            queryWrapper.le("end_time", new Date(this.getEndTime()));
         }
         queryWrapper.eq("delete_flag", false);
         queryWrapper.orderByDesc("create_time");

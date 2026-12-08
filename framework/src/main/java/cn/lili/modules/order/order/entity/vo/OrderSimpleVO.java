@@ -1,20 +1,24 @@
 package cn.lili.modules.order.order.entity.vo;
 
 import cn.hutool.core.text.CharSequenceUtil;
-import cn.lili.common.enums.ClientTypeEnum;
+import cn.hutool.json.JSONArray;
+import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONUtil;
 import cn.lili.common.security.sensitive.Sensitive;
 import cn.lili.common.security.sensitive.enums.SensitiveStrategy;
 import cn.lili.modules.order.order.entity.enums.OrderItemAfterSaleStatusEnum;
 import cn.lili.modules.order.order.entity.enums.OrderPromotionTypeEnum;
 import com.fasterxml.jackson.annotation.JsonFormat;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.Setter;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.util.ArrayList;
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 订单简略信息
@@ -26,134 +30,122 @@ import java.util.List;
 @Data
 public class OrderSimpleVO {
 
-    @ApiModelProperty("sn")
+    @Schema(description = "sn")
     private String sn;
 
-    @ApiModelProperty(value = "总价格")
-    private Double flowPrice;
+    @Schema(description = "提货卡凭据 ID，从原兑换流水批量查询，非订单表字段；买家取消时据此提示权益不恢复")
+    private String pickupCardId;
+
+    @Schema(description = "订单实付总金额，单位元，读取订单成交金额，不重新计算优惠")
+    private BigDecimal flowPrice;
 
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
     @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @ApiModelProperty(value = "创建时间")
+    @Schema(description = "创建时间")
     private Date createTime;
 
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.OrderStatusEnum
-     */
-    @ApiModelProperty(value = "订单状态")
+    @Schema(description = "订单状态；取值参见 OrderStatusEnum")
     private String orderStatus;
 
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.PayStatusEnum
-     */
-    @ApiModelProperty(value = "付款状态")
+    @Schema(description = "付款状态；取值参见 PayStatusEnum")
     private String payStatus;
 
-    @ApiModelProperty(value = "支付方式")
+    @Schema(description = "支付方式")
     private String paymentMethod;
 
-    @ApiModelProperty(value = "支付时间")
+    @Schema(description = "支付时间")
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
     private Date paymentTime;
 
-    @ApiModelProperty(value = "用户ID")
+    @Schema(description = "用户ID")
     private String memberId;
 
-    @ApiModelProperty(value = "用户名")
+    @Schema(description = "用户名")
     @Sensitive(strategy = SensitiveStrategy.PHONE)
     private String memberName;
 
-    @ApiModelProperty(value = "店铺名称")
+    @Schema(description = "收货人姓名")
+    private String consigneeName;
+
+    @Schema(description = "收货人手机")
+    private String consigneeMobile;
+
+    @Schema(description = "店铺名称")
     private String storeName;
 
-    @ApiModelProperty(value = "店铺ID")
+    @Schema(description = "店铺ID")
     private String storeId;
 
-    /**
-     * @see ClientTypeEnum
-     */
-    @ApiModelProperty(value = "订单来源")
+    @Schema(description = "订单来源；取值参见 ClientTypeEnum")
     private String clientType;
 
-    /**
-     * 子订单信息
-     */
+    @Schema(description = "子订单信息")
     private List<OrderItemVO> orderItems;
 
-    @ApiModelProperty(hidden = true, value = "item goods_id")
+    @Schema(hidden = true, description = "item goods_id")
     @Setter
     private String groupGoodsId;
 
-    @ApiModelProperty(hidden = true, value = "item sku id")
+    @Schema(hidden = true, description = "item sku id")
     @Setter
     private String groupSkuId;
 
-    @ApiModelProperty(hidden = true, value = "item 数量")
+    @Schema(hidden = true, description = "item 数量")
     @Setter
     private String groupNum;
 
-    @ApiModelProperty(hidden = true, value = "item 图片")
+    @Schema(hidden = true, description = "item 图片")
     @Setter
     private String groupImages;
 
-    @ApiModelProperty(hidden = true, value = "item 名字")
+    @Schema(hidden = true, description = "item 名字")
     @Setter
     private String groupName;
 
-    @ApiModelProperty(hidden = true, value = "item 编号")
+    @Schema(hidden = true, description = "item 规格json")
+    @Setter
+    private String groupSpecs;
+
+    @Schema(hidden = true, description = "item 编号")
     @Setter
     private String groupOrderItemsSn;
 
-    @ApiModelProperty(hidden = true, value = "item 商品价格")
+    @Schema(hidden = true, description = "item 商品价格")
     @Setter
     private String groupGoodsPrice;
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.OrderItemAfterSaleStatusEnum
-     */
-    @ApiModelProperty(hidden = true, value = "item 售后状态", allowableValues = "NOT_APPLIED(未申请),ALREADY_APPLIED(已申请),EXPIRED(已失效不允许申请售后)")
+
+    @Schema(hidden = true, description = "item 售后状态；取值参见 OrderItemAfterSaleStatusEnum", allowableValues = "NOT_APPLIED(未申请),ALREADY_APPLIED(已申请),EXPIRED(已失效不允许申请售后)")
     @Setter
     private String groupAfterSaleStatus;
 
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.OrderComplaintStatusEnum
-     */
-    @ApiModelProperty(hidden = true, value = "item 投诉状态")
+    @Schema(hidden = true, description = "item 投诉状态；取值参见 OrderComplaintStatusEnum")
     @Setter
     private String groupComplainStatus;
 
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.CommentStatusEnum
-     */
-    @ApiModelProperty(hidden = true, value = "item 评价状态")
+    @Schema(hidden = true, description = "item 评价状态；取值参见 CommentStatusEnum")
     @Setter
     private String groupCommentStatus;
 
 
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.OrderTypeEnum
-     */
-    @ApiModelProperty(value = "订单类型")
+    @Schema(description = "订单类型；取值参见 OrderTypeEnum")
     private String orderType;
 
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.DeliverStatusEnum
-     */
-    @ApiModelProperty(value = "货运状态")
+    @Schema(description = "配送方式；取值参见 DeliveryMethodEnum")
+    private String deliveryMethod;
+
+    @Schema(description = "货运状态；取值参见 DeliverStatusEnum")
     private String deliverStatus;
 
-    /**
-     * @see cn.lili.modules.order.order.entity.enums.OrderPromotionTypeEnum
-     */
-    @ApiModelProperty(value = "订单促销类型")
+    @Schema(description = "订单促销类型；取值参见 OrderPromotionTypeEnum")
     private String orderPromotionType;
 
-    @ApiModelProperty(value = "是否退款")
+    @Schema(description = "是否退款")
     private String groupIsRefund;
 
-    @ApiModelProperty(value = "退款金额")
+    @Schema(description = "退款金额")
     private String groupRefundPrice;
 
-    @ApiModelProperty(value = "卖家订单备注")
+    @Schema(description = "卖家订单备注")
     private String sellerRemark;
 
     public List<OrderItemVO> getOrderItems() {
@@ -184,6 +176,12 @@ public class OrderSimpleVO {
         if (CharSequenceUtil.isNotEmpty(groupName)) {
             orderItemVO.setName(groupName.split(",")[i]);
         }
+        if (CharSequenceUtil.isNotEmpty(groupSpecs)) {
+            String[] specs = groupSpecs.split("\u001e", -1);
+            if (specs.length == groupGoodsId.split(",").length) {
+                orderItemVO.setSpecs(formatSpecs(specs[i]));
+            }
+        }
         if (CharSequenceUtil.isNotEmpty(groupNum) && groupNum.split(",").length == groupGoodsId.split(",").length) {
             orderItemVO.setNum(groupNum.split(",")[i]);
         }
@@ -204,7 +202,7 @@ public class OrderSimpleVO {
             orderItemVO.setCommentStatus(groupCommentStatus.split(",")[i]);
         }
         if (CharSequenceUtil.isNotEmpty(groupGoodsPrice) && groupGoodsPrice.split(",").length == groupGoodsId.split(",").length) {
-            orderItemVO.setGoodsPrice(Double.parseDouble(groupGoodsPrice.split(",")[i]));
+            orderItemVO.setGoodsPrice(new BigDecimal(groupGoodsPrice.split(",")[i]));
         }
         if (CharSequenceUtil.isNotEmpty(groupIsRefund) && groupIsRefund.split(",").length == groupGoodsId.split(",").length) {
             orderItemVO.setIsRefund(groupIsRefund.split(",")[i]);
@@ -213,6 +211,43 @@ public class OrderSimpleVO {
             orderItemVO.setRefundPrice(groupRefundPrice.split(",")[i]);
         }
         return orderItemVO;
+    }
+
+    /**
+     * 规格 JSON 转成列表展示文案，跳过相册等非文字字段。
+     */
+    private String formatSpecs(String specs) {
+        if (CharSequenceUtil.isBlank(specs)) {
+            return "";
+        }
+        String trimmed = specs.trim();
+        if (!trimmed.startsWith("{")) {
+            return trimmed;
+        }
+        try {
+            JSONObject obj = JSONUtil.parseObj(trimmed);
+            StringBuilder text = new StringBuilder();
+            for (Map.Entry<String, Object> entry : obj.entrySet()) {
+                if ("images".equals(entry.getKey()) || entry.getValue() == null) {
+                    continue;
+                }
+                Object value = entry.getValue();
+                if (value instanceof JSONObject || value instanceof JSONArray) {
+                    continue;
+                }
+                String specValue = String.valueOf(value).trim();
+                if (specValue.isEmpty()) {
+                    continue;
+                }
+                if (text.length() > 0) {
+                    text.append(' ');
+                }
+                text.append(entry.getKey()).append('：').append(specValue);
+            }
+            return text.toString();
+        } catch (Exception ignored) {
+            return trimmed;
+        }
     }
 
     /**

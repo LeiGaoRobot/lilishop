@@ -2,15 +2,15 @@ package cn.lili.modules.statistics.service;
 
 import cn.lili.common.vo.PageVO;
 import cn.lili.modules.order.cart.entity.enums.DeliveryMethodEnum;
-import cn.lili.modules.order.order.entity.dos.Order;
 import cn.lili.modules.order.order.entity.vo.OrderSimpleVO;
 import cn.lili.modules.payment.entity.enums.PaymentMethodEnum;
 import cn.lili.modules.statistics.entity.dto.StatisticsQueryParam;
 import cn.lili.modules.statistics.entity.vo.OrderOverviewVO;
 import cn.lili.modules.statistics.entity.vo.OrderStatisticsDataVO;
+import cn.lili.modules.statistics.entity.vo.TradeTrendVO;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
 
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 
@@ -20,7 +20,7 @@ import java.util.List;
  * @author Bulbasaur
  * @since 2020/12/9 11:06
  */
-public interface OrderStatisticsService extends IService<Order> {
+public interface OrderStatisticsService {
 
     /**
      * 订单统计概览
@@ -50,9 +50,9 @@ public interface OrderStatisticsService extends IService<Order> {
     /**
      * 获取所有优惠金额去除退款金额
      * @param dates
-     * @return
+     * @return 优惠金额（元）
      */
-    Double getDiscountPrice(Date[] dates);
+    BigDecimal getDiscountPrice(Date[] dates);
 
     /**
      * 图表统计
@@ -87,28 +87,28 @@ public interface OrderStatisticsService extends IService<Order> {
      * @param deliveryMethodEnum 配送方式
      * @return 付款订单金额
      */
-    Double getPayOrderPrice(Date[] dates, PaymentMethodEnum paymentMethodEnum, DeliveryMethodEnum deliveryMethodEnum);
+    BigDecimal getPayOrderPrice(Date[] dates, PaymentMethodEnum paymentMethodEnum, DeliveryMethodEnum deliveryMethodEnum);
 
     /**
      * 获取商品价格
      * @param dates 时间
      * @return
      */
-    Double getGoodsPrice(Date[] dates);
+    BigDecimal getGoodsPrice(Date[] dates);
 
     /**
      * 获取运费
      * @param dates 时间
      * @return
      */
-    Double getFreight(Date[] dates);
+    BigDecimal getFreight(Date[] dates);
 
     /**
      * 获取分销返佣
      * @param dates
      * @return
      */
-    Double getDistribution(Date[] dates);
+    BigDecimal getDistribution(Date[] dates);
 
     /**
      * 获取退款订单数
@@ -122,7 +122,7 @@ public interface OrderStatisticsService extends IService<Order> {
      * @param dates
      * @return
      */
-    Double getRefundPrice(Date[] dates);
+    BigDecimal getRefundPrice(Date[] dates);
 
     /**
      * 获取退款率
@@ -130,4 +130,12 @@ public interface OrderStatisticsService extends IService<Order> {
      * @return
      */
     Double getRefundRate(Date[] dates);
+
+    /**
+     * 交易趋势按日
+     *
+     * @param statisticsQueryParam 查询参数
+     * @return 按日趋势
+     */
+    List<TradeTrendVO> tradeTrend(StatisticsQueryParam statisticsQueryParam);
 }

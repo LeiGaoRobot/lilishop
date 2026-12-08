@@ -1,34 +1,42 @@
 package cn.lili.modules.goods.serviceimpl;
 
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.map.MapUtil;
 import cn.hutool.core.text.CharSequenceUtil;
-import cn.hutool.core.util.NumberUtil;
-import cn.hutool.json.JSONUtil;
 import cn.lili.cache.Cache;
 import cn.lili.cache.CachePrefix;
 import cn.lili.common.enums.ResultCode;
-import cn.lili.common.event.TransactionCommitSendMQEvent;
 import cn.lili.common.exception.ServiceException;
-import cn.lili.common.properties.RocketmqCustomProperties;
 import cn.lili.common.security.AuthUser;
 import cn.lili.common.security.context.UserContext;
 import cn.lili.common.security.enums.UserEnums;
-import cn.lili.modules.goods.entity.dos.*;
+import cn.lili.common.sensitive.SensitiveFilterScene;
+import cn.lili.common.sensitive.SensitiveWordsHelper;
+import cn.lili.modules.appointment.support.AppointmentGoodsMetadataSupport;
+import cn.lili.modules.goods.entity.dos.Goods;
+import cn.lili.modules.goods.entity.dos.GoodsGallery;
+import cn.lili.modules.goods.entity.dos.GoodsSku;
 import cn.lili.modules.goods.entity.dto.GoodsOperationDTO;
-import cn.lili.modules.goods.entity.dto.GoodsParamsDTO;
+import cn.lili.modules.goods.entity.dto.GoodsParamsItemDTO;
 import cn.lili.modules.goods.entity.dto.GoodsSearchParams;
 import cn.lili.modules.goods.entity.enums.GoodsAuthEnum;
 import cn.lili.modules.goods.entity.enums.GoodsStatusEnum;
+import cn.lili.modules.goods.entity.enums.GoodsTypeEnum;
 import cn.lili.modules.goods.entity.vos.GoodsNumVO;
-import cn.lili.modules.goods.entity.vos.GoodsSkuVO;
 import cn.lili.modules.goods.entity.vos.GoodsVO;
 import cn.lili.modules.goods.mapper.GoodsMapper;
-import cn.lili.modules.goods.service.*;
+import cn.lili.modules.goods.service.GoodsGalleryService;
+import cn.lili.modules.goods.service.GoodsSearchParamService;
+import cn.lili.modules.goods.service.GoodsService;
+import cn.lili.modules.goods.service.GoodsSkuService;
+import cn.lili.modules.goods.support.CardKeyPoolSupport;
+import cn.lili.modules.goods.support.GoodsMarketAuditManager;
+import cn.lili.modules.goods.support.GoodsStockAggregateSupport;
+import cn.lili.modules.goods.support.GoodsStoreMarketSupport;
+import cn.lili.modules.goods.support.GoodsStoreMetadataSupport;
+import cn.lili.modules.goods.support.GoodsVOAssembler;
+import cn.lili.modules.goods.util.GoodsCodeGenerator;
 import cn.lili.modules.member.entity.dto.EvaluationQueryParams;
-import cn.lili.modules.member.entity.enums.EvaluationGradeEnum;
-import cn.lili.modules.member.service.MemberEvaluationService;
-import cn.lili.modules.search.utils.EsIndexUtil;
+import cn.lili.modules.member.mapper.MemberEvaluationMapper;
 import cn.lili.modules.store.entity.dos.FreightTemplate;
 import cn.lili.modules.store.entity.dos.Store;
 import cn.lili.modules.store.entity.vos.StoreVO;
@@ -40,265 +48,236 @@ import cn.lili.modules.system.entity.dto.GoodsSetting;
 import cn.lili.modules.system.entity.enums.SettingEnum;
 import cn.lili.modules.system.service.SettingService;
 import cn.lili.mybatis.util.PageUtil;
-import cn.lili.rocketmq.RocketmqSendCallbackBuilder;
-import cn.lili.rocketmq.tags.GoodsTagsEnum;
+import com.alibaba.fastjson2.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import org.apache.rocketmq.spring.core.RocketMQTemplate;
-import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * 商品业务层实现
+ * 商品业务层实现，商品查询、库存汇总、卡密池及预约发品通过独立组件协作，避免服务相互依赖。
  *
  * @author pikachu
  * @since 2020-02-23 15:18:56
  */
 @Service
-public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements GoodsService {
+@RequiredArgsConstructor
+public class GoodsServiceImpl implements GoodsService {
 
+    /** 商品数据访问 */
+    private final GoodsMapper goodsMapper;
 
-    /**
-     * 分类
-     */
-    @Autowired
-    private CategoryService categoryService;
-    /**
-     * 设置
-     */
-    @Autowired
-    private SettingService settingService;
-    /**
-     * 商品相册
-     */
-    @Autowired
-    private GoodsGalleryService goodsGalleryService;
-    /**
-     * 商品规格
-     */
-    @Autowired
-    private GoodsSkuService goodsSkuService;
-    /**
-     * 店铺详情
-     */
-    @Autowired
-    private StoreService storeService;
-    /**
-     * 会员评价
-     */
-    @Autowired
-    private MemberEvaluationService memberEvaluationService;
-    /**
-     * rocketMq
-     */
-    @Autowired
-    private RocketMQTemplate rocketMQTemplate;
-    /**
-     * rocketMq配置
-     */
-    @Autowired
-    private RocketmqCustomProperties rocketmqCustomProperties;
+    /** 系统设置服务 */
+    private final SettingService settingService;
 
+    /** 商品相册服务 */
+    private final GoodsGalleryService goodsGalleryService;
 
-    @Autowired
-    private ApplicationEventPublisher applicationEventPublisher;
-    @Autowired
-    private FreightTemplateService freightTemplateService;
+    /** 商品SKU服务 */
+    private final GoodsSkuService goodsSkuService;
 
-    @Autowired
-    private WholesaleService wholesaleService;
+    /** 店铺服务 */
+    private final StoreService storeService;
 
-    @Autowired
-    private Cache<GoodsVO> cache;
+    /** 会员评价数据访问 */
+    private final MemberEvaluationMapper memberEvaluationMapper;
+
+    /** 卡密池支持组件 */
+    private final CardKeyPoolSupport cardKeyPoolSupport;
+
+    /** 预约发品元数据支持组件 */
+    private final AppointmentGoodsMetadataSupport appointmentGoodsMetadataSupport;
+
+    /** 运费模板服务 */
+    private final FreightTemplateService freightTemplateService;
+
+    /** 商品视图缓存 */
+    private final Cache<GoodsVO> cache;
+
+    /** 商品参数倒排服务 */
+    private final GoodsSearchParamService goodsSearchParamService;
+
+    /** 商品视图组装器 */
+    private final GoodsVOAssembler goodsVOAssembler;
+
+    /** 商品库存汇总支持组件 */
+    private final GoodsStockAggregateSupport stockAggregates;
+
+    /** 店铺元数据同步支持组件 */
+    private final GoodsStoreMetadataSupport storeMetadata;
+
+    /** 按店铺上下架支持组件 */
+    private final GoodsStoreMarketSupport storeMarkets;
+
+    /** 商品审核与上下架管理器 */
+    private final GoodsMarketAuditManager goodsMarketAuditManager;
+
+    @Override
+    public Goods getById(String id) {
+        return goodsMapper.selectById(id);
+    }
+
+    @Override
+    public List<Goods> listByIds(Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return goodsMapper.selectList(Wrappers.<Goods>lambdaQuery().in(Goods::getId, ids));
+    }
+
+    @Override
+    public Goods getByIdAndStoreId(String id, String storeId) {
+        return goodsMapper.selectOne(Wrappers.<Goods>lambdaQuery()
+                .eq(Goods::getId, id)
+                .eq(Goods::getStoreId, storeId));
+    }
 
     @Override
     public List<Goods> getByBrandIds(List<String> brandIds) {
-        LambdaQueryWrapper<Goods> lambdaQueryWrapper = new LambdaQueryWrapper<>();
-        lambdaQueryWrapper.in(Goods::getBrandId, brandIds);
-        return list(lambdaQueryWrapper);
+        return goodsMapper.selectList(Wrappers.<Goods>lambdaQuery().in(Goods::getBrandId, brandIds));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void underStoreGoods(String storeId) {
-        //获取商品ID列表
-        List<String> list = this.baseMapper.getGoodsIdByStoreId(storeId);
-        //下架店铺下的商品
-        this.updateGoodsMarketAbleByStoreId(storeId, GoodsStatusEnum.DOWN, "店铺关闭");
-
-        applicationEventPublisher.publishEvent(new TransactionCommitSendMQEvent("下架商品",
-                rocketmqCustomProperties.getGoodsTopic(), GoodsTagsEnum.DOWN.name(), JSONUtil.toJsonStr(list)));
-
-    }
-
-    /**
-     * 更新商品参数
-     *
-     * @param goodsId 商品id
-     * @param params  商品参数
-     */
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void updateGoodsParams(String goodsId, String params) {
-        LambdaUpdateWrapper<Goods> updateWrapper = new LambdaUpdateWrapper<>();
-        updateWrapper.eq(Goods::getId, goodsId);
-        updateWrapper.set(Goods::getParams, params);
-        this.update(updateWrapper);
+        storeMarkets.underStoreGoods(storeId);
     }
 
     @Override
-    public final long getGoodsCountByCategory(String categoryId) {
-        QueryWrapper<Goods> queryWrapper = Wrappers.query();
-        queryWrapper.like("category_path", categoryId);
-        queryWrapper.eq("delete_flag", false);
-        return this.count(queryWrapper);
+    public long getGoodsCountByCategory(String categoryId) {
+        return goodsMapper.selectCount(Wrappers.<Goods>lambdaQuery()
+                .like(Goods::getCategoryPath, categoryId)
+                .eq(Goods::getDeleteFlag, false));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @SystemLogPoint(description = "添加商品", customerLog = "'新增商品名称:['+#goodsOperationDTO.goodsName+']'")
-    public void addGoods(GoodsOperationDTO goodsOperationDTO) {
+    public String addGoods(GoodsOperationDTO goodsOperationDTO) {
+        filterGoodsSensitiveWords(goodsOperationDTO);
         Goods goods = new Goods(goodsOperationDTO);
-        //检查商品
+        if (CharSequenceUtil.isBlank(goods.getSpuSn())) {
+            goods.setSpuSn(GoodsCodeGenerator.spuCode());
+        }
         this.checkGoods(goods);
-        //向goods加入图片
-        if (goodsOperationDTO.getGoodsGalleryList().size() > 0) {
+        if (goodsOperationDTO.getGoodsGalleryList() != null && !goodsOperationDTO.getGoodsGalleryList().isEmpty()) {
             this.setGoodsGalleryParam(goodsOperationDTO.getGoodsGalleryList().get(0), goods);
         }
-        //添加商品参数
-        if (goodsOperationDTO.getGoodsParamsDTOList() != null && !goodsOperationDTO.getGoodsParamsDTOList().isEmpty()) {
-            //给商品参数填充值
-            goods.setParams(JSONUtil.toJsonStr(goodsOperationDTO.getGoodsParamsDTOList()));
+
+        int totalStock = 0;
+        if (goodsOperationDTO.getSkuList() != null && !goodsOperationDTO.getSkuList().isEmpty()) {
+            for (Map<String, Object> sku : goodsOperationDTO.getSkuList()) {
+                Object quantityObj = sku.get("quantity");
+                if (quantityObj != null) {
+                    totalStock += Integer.parseInt(quantityObj.toString());
+                }
+            }
         }
-        //添加商品
-        this.save(goods);
-        //添加商品sku信息
+
+        if (totalStock == 0) {
+            goods.setMarketEnable(GoodsStatusEnum.DOWN.name());
+        }
+
+        goodsMapper.insert(goods);
+        if (goods.getParams() != null) {
+            goodsSearchParamService.syncByGoodsId(goods.getId(), goods.getParams());
+        }
         this.goodsSkuService.add(goods, goodsOperationDTO);
-        //添加相册
         if (goodsOperationDTO.getGoodsGalleryList() != null && !goodsOperationDTO.getGoodsGalleryList().isEmpty()) {
             this.goodsGalleryService.add(goodsOperationDTO.getGoodsGalleryList(), goods.getId());
         }
-        this.generateEs(goods);
+        if (GoodsTypeEnum.APPOINTMENT_GOODS.name().equals(goods.getGoodsType())) {
+            appointmentGoodsMetadataSupport.syncGoodsExtFromPublish(goods.getId(), goodsOperationDTO);
+        }
+        return goods.getId();
     }
-
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @SystemLogPoint(description = "修改商品", customerLog = "'操作的商品ID:['+#goodsId+']'")
     public void editGoods(GoodsOperationDTO goodsOperationDTO, String goodsId) {
+        filterGoodsSensitiveWords(goodsOperationDTO);
         Goods goods = new Goods(goodsOperationDTO);
         goods.setId(goodsId);
-        //检查商品信息
         this.checkGoods(goods);
-        //向goods加入图片
-        this.setGoodsGalleryParam(goodsOperationDTO.getGoodsGalleryList().get(0), goods);
-        //添加商品参数
-        if (goodsOperationDTO.getGoodsParamsDTOList() != null && !goodsOperationDTO.getGoodsParamsDTOList().isEmpty()) {
-            goods.setParams(JSONUtil.toJsonStr(goodsOperationDTO.getGoodsParamsDTOList()));
+        if (goodsOperationDTO.getGoodsGalleryList() != null && !goodsOperationDTO.getGoodsGalleryList().isEmpty()) {
+            this.setGoodsGalleryParam(goodsOperationDTO.getGoodsGalleryList().get(0), goods);
         }
-        //修改商品
-        this.updateById(goods);
-        //修改商品sku信息
+
+        int totalStock = 0;
+        if (goodsOperationDTO.getSkuList() != null && !goodsOperationDTO.getSkuList().isEmpty()) {
+            for (Map<String, Object> sku : goodsOperationDTO.getSkuList()) {
+                Object quantityObj = sku.get("quantity");
+                if (quantityObj != null) {
+                    totalStock += Integer.parseInt(quantityObj.toString());
+                }
+            }
+        }
+
+        if (totalStock == 0) {
+            goods.setMarketEnable(GoodsStatusEnum.DOWN.name());
+        }
+
+        // 修改商品
+        goodsMapper.updateById(goods);
+        LambdaUpdateWrapper<Goods> scheduleClearWrapper = Wrappers.<Goods>lambdaUpdate()
+                .eq(Goods::getId, goodsId)
+                .set(Goods::getScheduledUpperTime, null)
+                .set(Goods::getScheduledUpperReason, null)
+                .set(Goods::getScheduledDownTime, null)
+                .set(Goods::getScheduledDownReason, null);
+        goodsMapper.update(null, scheduleClearWrapper);
+        if (goods.getParams() != null) {
+            goodsSearchParamService.syncByGoodsId(goods.getId(), goods.getParams());
+        }
         this.goodsSkuService.update(goods, goodsOperationDTO);
-        //添加相册
         if (goodsOperationDTO.getGoodsGalleryList() != null && !goodsOperationDTO.getGoodsGalleryList().isEmpty()) {
             this.goodsGalleryService.add(goodsOperationDTO.getGoodsGalleryList(), goods.getId());
         }
         if (GoodsAuthEnum.TOBEAUDITED.name().equals(goods.getAuthFlag())) {
-            this.deleteEsGoods(Collections.singletonList(goodsId));
+            this.notifyGoodsDelete(Collections.singletonList(goodsId));
+        }
+        if (GoodsTypeEnum.APPOINTMENT_GOODS.name().equals(goods.getGoodsType())) {
+            appointmentGoodsMetadataSupport.syncGoodsExtFromPublish(goodsId, goodsOperationDTO);
         }
         cache.remove(CachePrefix.GOODS.getPrefix() + goodsId);
-        this.generateEs(goods);
     }
-
 
     @Override
     public GoodsVO getGoodsVO(String goodsId) {
-        //缓存获取，如果没有则读取缓存
-        GoodsVO goodsVO = cache.get(CachePrefix.GOODS.getPrefix() + goodsId);
-        if (goodsVO != null) {
-            return goodsVO;
-        }
-        //查询商品信息
-        Goods goods = this.getById(goodsId);
-        if (goods == null) {
-            log.error("商品ID为" + goodsId + "的商品不存在");
-            throw new ServiceException(ResultCode.GOODS_NOT_EXIST);
-        }
-        goodsVO = new GoodsVO();
-        //赋值
-        BeanUtils.copyProperties(goods, goodsVO);
-        //商品id
-        goodsVO.setId(goods.getId());
-        //商品相册赋值
-        List<String> images = new ArrayList<>();
-        List<GoodsGallery> galleryList = goodsGalleryService.goodsGalleryList(goodsId);
-        for (GoodsGallery goodsGallery : galleryList) {
-            images.add(goodsGallery.getOriginal());
-        }
-        goodsVO.setGoodsGalleryList(images);
-        //商品sku赋值
-        List<GoodsSkuVO> goodsListByGoodsId = goodsSkuService.getGoodsListByGoodsId(goodsId);
-        if (goodsListByGoodsId != null && !goodsListByGoodsId.isEmpty()) {
-            goodsVO.setSkuList(goodsListByGoodsId);
-        }
-        //商品分类名称赋值
-        List<String> categoryName = new ArrayList<>();
-        String categoryPath = goods.getCategoryPath();
-        String[] strArray = categoryPath.split(",");
-        List<Category> categories = categoryService.listByIds(Arrays.asList(strArray));
-        for (Category category : categories) {
-            categoryName.add(category.getName());
-        }
-        goodsVO.setCategoryName(categoryName);
-
-        //参数非空则填写参数
-        if (CharSequenceUtil.isNotEmpty(goods.getParams())) {
-            goodsVO.setGoodsParamsDTOList(JSONUtil.toList(goods.getParams(), GoodsParamsDTO.class));
-        }
-
-        List<Wholesale> wholesaleList = wholesaleService.findByGoodsId(goodsId);
-        if (CollUtil.isNotEmpty(wholesaleList)) {
-            goodsVO.setWholesaleList(wholesaleList);
-        }
-
-        cache.put(CachePrefix.GOODS.getPrefix() + goodsId, goodsVO,7200L);
-        return goodsVO;
+        return goodsVOAssembler.getGoodsVO(goodsId);
     }
 
     @Override
     public IPage<Goods> queryByParams(GoodsSearchParams goodsSearchParams) {
-        return this.page(PageUtil.initPage(goodsSearchParams), goodsSearchParams.queryWrapper());
+        return goodsMapper.selectPage(PageUtil.initPage(goodsSearchParams), goodsSearchParams.queryWrapper());
     }
 
     @Override
     public GoodsNumVO getGoodsNumVO(GoodsSearchParams goodsSearchParams) {
         GoodsNumVO goodsNumVO = new GoodsNumVO();
-        
-        // 获取基础查询条件
         QueryWrapper<Goods> baseWrapper = goodsSearchParams.queryWrapper();
-        
-        // 使用聚合查询一次性获取所有状态的商品数量
-        List<Map<String, Object>> results = this.baseMapper.selectMaps(
-            baseWrapper.select(
-                "COUNT(CASE WHEN auth_flag = 'PASS' AND market_enable = 'UPPER' THEN 1 END) as upperGoodsNum",
-                "COUNT(CASE WHEN auth_flag = 'PASS' AND market_enable = 'DOWN' THEN 1 END) as downGoodsNum",
-                "COUNT(CASE WHEN auth_flag = 'TOBEAUDITED' THEN 1 END) as auditGoodsNum",
-                "COUNT(CASE WHEN auth_flag = 'REFUSE' THEN 1 END) as refuseGoodsNum"
-            )
+        List<Map<String, Object>> results = goodsMapper.selectMaps(
+                baseWrapper.select(
+                        "COUNT(CASE WHEN auth_flag = 'PASS' AND market_enable = 'UPPER' THEN 1 END) as upperGoodsNum",
+                        "COUNT(CASE WHEN auth_flag = 'PASS' AND market_enable = 'DOWN' THEN 1 END) as downGoodsNum",
+                        "COUNT(CASE WHEN auth_flag = 'TOBEAUDITED' THEN 1 END) as auditGoodsNum",
+                        "COUNT(CASE WHEN auth_flag = 'REFUSE' THEN 1 END) as refuseGoodsNum"
+                )
         );
-        
         if (!results.isEmpty()) {
             Map<String, Object> result = results.get(0);
             goodsNumVO.setUpperGoodsNum(((Number) result.get("upperGoodsNum")).intValue());
@@ -306,159 +285,83 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
             goodsNumVO.setAuditGoodsNum(((Number) result.get("auditGoodsNum")).intValue());
             goodsNumVO.setRefuseGoodsNum(((Number) result.get("refuseGoodsNum")).intValue());
         } else {
-            // 如果没有结果，设置默认值为0
             goodsNumVO.setUpperGoodsNum(0);
             goodsNumVO.setDownGoodsNum(0);
             goodsNumVO.setAuditGoodsNum(0);
             goodsNumVO.setRefuseGoodsNum(0);
         }
-        
         return goodsNumVO;
     }
 
-    /**
-     * 商品查询
-     *
-     * @param goodsSearchParams 查询参数
-     * @return 商品信息
-     */
     @Override
     public List<Goods> queryListByParams(GoodsSearchParams goodsSearchParams) {
-        return this.list(goodsSearchParams.queryWrapper());
+        return goodsMapper.selectList(goodsSearchParams.queryWrapper());
     }
 
     @Override
     @SystemLogPoint(description = "审核商品", customerLog = "'操作的商品ID:['+#goodsIds+']，操作后商品状态:['+#goodsAuthEnum+']'")
     @Transactional(rollbackFor = Exception.class)
     public boolean auditGoods(List<String> goodsIds, GoodsAuthEnum goodsAuthEnum) {
-        List<String> goodsCacheKeys = new ArrayList<>();
-        boolean result = false;
-        for (String goodsId : goodsIds) {
-            Goods goods = this.checkExist(goodsId);
-            goods.setAuthFlag(goodsAuthEnum.name());
-            result = this.updateById(goods);
-            goodsSkuService.updateGoodsSkuStatus(goods);
-            //删除之前的缓存
-            goodsCacheKeys.add(CachePrefix.GOODS.getPrefix() + goodsId);
-            //商品审核消息
-            String destination = rocketmqCustomProperties.getGoodsTopic() + ":" + GoodsTagsEnum.GOODS_AUDIT.name();
-            //发送mq消息
-            rocketMQTemplate.asyncSend(destination, JSONUtil.toJsonStr(goods), RocketmqSendCallbackBuilder.commonCallback());
-        }
-        cache.multiDel(goodsCacheKeys);
-        return result;
+        return goodsMarketAuditManager.auditGoods(goodsIds, goodsAuthEnum);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @SystemLogPoint(description = "商品状态操作", customerLog = "'操作类型:['+#goodsStatusEnum+']，操作对象:['+#goodsIds+']，操作原因:['+#underReason+']'")
     public Boolean updateGoodsMarketAble(List<String> goodsIds, GoodsStatusEnum goodsStatusEnum, String underReason) {
-        boolean result;
-
-        //如果商品为空，直接返回
-        if (goodsIds == null || goodsIds.isEmpty()) {
-            return true;
-        }
-
-        LambdaUpdateWrapper<Goods> updateWrapper = this.getUpdateWrapperByStoreAuthority();
-        updateWrapper.set(Goods::getMarketEnable, goodsStatusEnum.name());
-        updateWrapper.set(Goods::getUnderMessage, underReason);
-        updateWrapper.in(Goods::getId, goodsIds);
-        result = this.update(updateWrapper);
-
-        //修改规格商品
-        LambdaQueryWrapper<Goods> queryWrapper = this.getQueryWrapperByStoreAuthority();
-        queryWrapper.in(Goods::getId, goodsIds);
-        List<Goods> goodsList = this.list(queryWrapper);
-        this.updateGoodsStatus(goodsIds, goodsStatusEnum, goodsList);
-        return result;
+        return goodsMarketAuditManager.updateGoodsMarketAble(goodsIds, goodsStatusEnum, underReason);
     }
 
-    /**
-     * 更新商品上架状态状态
-     *
-     * @param storeId         店铺ID
-     * @param goodsStatusEnum 更新的商品状态
-     * @param underReason     下架原因
-     * @return 更新结果
-     */
     @Override
     @SystemLogPoint(description = "店铺关闭下架商品", customerLog = "'操作类型:['+#goodsStatusEnum+']，操作对象:['+#storeId+']，操作原因:['+#underReason+']'")
     public Boolean updateGoodsMarketAbleByStoreId(String storeId, GoodsStatusEnum goodsStatusEnum, String underReason) {
-
-
-        LambdaUpdateWrapper<Goods> updateWrapper = this.getUpdateWrapperByStoreAuthority();
-        updateWrapper.set(Goods::getMarketEnable, goodsStatusEnum.name());
-        updateWrapper.set(Goods::getUnderMessage, underReason);
-        updateWrapper.eq(Goods::getStoreId, storeId);
-        boolean result = this.update(updateWrapper);
-
-        //修改规格商品
-        this.goodsSkuService.updateGoodsSkuStatusByStoreId(storeId, goodsStatusEnum.name(), null);
-        return result;
+        return goodsMarketAuditManager.updateGoodsMarketAbleByStoreId(storeId, goodsStatusEnum, underReason);
     }
 
     @Override
     @SystemLogPoint(description = "管理员关闭下架商品", customerLog = "'操作类型:['+#goodsStatusEnum+']，操作对象:['+#goodsIds+']，操作原因:['+#underReason+']'")
     @Transactional(rollbackFor = Exception.class)
-
     public Boolean managerUpdateGoodsMarketAble(List<String> goodsIds, GoodsStatusEnum goodsStatusEnum, String underReason) {
-        boolean result;
-
-        //如果商品为空，直接返回
-        if (goodsIds == null || goodsIds.isEmpty()) {
-            return true;
-        }
-
-        //检测管理员权限
-        this.checkManagerAuthority();
-
-        LambdaUpdateWrapper<Goods> updateWrapper = new LambdaUpdateWrapper<>();
-        updateWrapper.set(Goods::getMarketEnable, goodsStatusEnum.name());
-        updateWrapper.set(Goods::getUnderMessage, underReason);
-        updateWrapper.in(Goods::getId, goodsIds);
-        result = this.update(updateWrapper);
-
-        //修改规格商品
-        LambdaQueryWrapper<Goods> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.in(Goods::getId, goodsIds);
-        List<Goods> goodsList = this.list(queryWrapper);
-        this.updateGoodsStatus(goodsIds, goodsStatusEnum, goodsList);
-        return result;
+        return goodsMarketAuditManager.managerUpdateGoodsMarketAble(goodsIds, goodsStatusEnum, underReason);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @SystemLogPoint(description = "删除商品", customerLog = "'操作对象:['+#goodsIds+']'")
     public Boolean deleteGoods(List<String> goodsIds) {
-
         LambdaUpdateWrapper<Goods> updateWrapper = this.getUpdateWrapperByStoreAuthority();
         updateWrapper.set(Goods::getMarketEnable, GoodsStatusEnum.DOWN.name());
         updateWrapper.set(Goods::getDeleteFlag, true);
         updateWrapper.in(Goods::getId, goodsIds);
-        this.update(updateWrapper);
+        goodsMapper.update(null, updateWrapper);
 
-        //修改规格商品
         LambdaQueryWrapper<Goods> queryWrapper = this.getQueryWrapperByStoreAuthority();
         queryWrapper.in(Goods::getId, goodsIds);
-        List<Goods> goodsList = this.list(queryWrapper);
+        List<Goods> goodsList = goodsMapper.selectList(queryWrapper);
         List<String> goodsCacheKeys = new ArrayList<>();
         for (Goods goods : goodsList) {
-            //修改SKU状态
-            goodsSkuService.updateGoodsSkuStatus(goods);
+            this.goodsSkuService.updateGoodsSkuStatus(goods);
             goodsCacheKeys.add(CachePrefix.GOODS.getPrefix() + goods.getId());
+            if (GoodsTypeEnum.E_COUPON.name().equals(goods.getGoodsType())) {
+                List<GoodsSku> skus = goodsSkuService.getGoodsSkuListByGoodsId(goods.getId());
+                for (GoodsSku sku : skus) {
+                    cardKeyPoolSupport.softDeletePoolOnSkuRemove(sku.getId());
+                }
+            }
         }
-        //删除缓存
         cache.multiDel(goodsCacheKeys);
-        this.deleteEsGoods(goodsIds);
+        this.notifyGoodsDelete(goodsIds);
         return true;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Boolean freight(List<String> goodsIds, String templateId) {
+        if (goodsIds == null || goodsIds.isEmpty()) {
+            return true;
+        }
 
-        AuthUser authUser = this.checkStoreAuthority();
+        AuthUser authUser = UserContext.requireStoreUser();
 
         FreightTemplate freightTemplate = freightTemplateService.getById(templateId);
         if (freightTemplate == null) {
@@ -467,24 +370,32 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
         if (authUser != null && !freightTemplate.getStoreId().equals(authUser.getStoreId())) {
             throw new ServiceException(ResultCode.USER_AUTHORITY_ERROR);
         }
+
+        List<String> distinctGoodsIds = goodsIds.stream().distinct().collect(Collectors.toList());
+        if (authUser != null) {
+            long count = goodsMapper.selectCount(Wrappers.<Goods>lambdaQuery()
+                    .in(Goods::getId, distinctGoodsIds)
+                    .eq(Goods::getStoreId, authUser.getStoreId()));
+            if (count != distinctGoodsIds.size()) {
+                throw new ServiceException(ResultCode.USER_AUTHORITY_ERROR);
+            }
+        }
+
         LambdaUpdateWrapper<Goods> lambdaUpdateWrapper = Wrappers.lambdaUpdate();
         lambdaUpdateWrapper.set(Goods::getTemplateId, templateId);
-        lambdaUpdateWrapper.in(Goods::getId, goodsIds);
-        List<String> goodsCache = goodsIds.stream().map(item -> CachePrefix.GOODS.getPrefix() + item).collect(Collectors.toList());
+        lambdaUpdateWrapper.in(Goods::getId, distinctGoodsIds);
+        if (authUser != null) {
+            lambdaUpdateWrapper.eq(Goods::getStoreId, authUser.getStoreId());
+        }
+        List<String> goodsCache = distinctGoodsIds.stream().map(item -> CachePrefix.GOODS.getPrefix() + item).collect(Collectors.toList());
         cache.multiDel(goodsCache);
-        goodsSkuService.freight(goodsIds, templateId);
-        return this.update(lambdaUpdateWrapper);
+        goodsSkuService.freight(distinctGoodsIds, templateId);
+        return goodsMapper.update(null, lambdaUpdateWrapper) > 0;
     }
 
     @Override
-    @SystemLogPoint(description = "同步商品库存", customerLog = "'同步商品商品ID的库存:['+#goodsId+']'")
     public void updateStock(String goodsId) {
-        LambdaUpdateWrapper<Goods> lambdaUpdateWrapper = Wrappers.lambdaUpdate();
-        Integer stock = goodsSkuService.getGoodsStock(goodsId);
-        lambdaUpdateWrapper.set(Goods::getQuantity, stock);
-        lambdaUpdateWrapper.eq(Goods::getId, goodsId);
-        cache.remove(CachePrefix.GOODS.getPrefix() + goodsId);
-        this.update(lambdaUpdateWrapper);
+        stockAggregates.updateStock(goodsId);
     }
 
     @Override
@@ -495,47 +406,30 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
             return;
         }
 
-        //获取商品信息
         Goods goods = this.getById(goodsId);
+        EvaluationQueryParams queryParams = new EvaluationQueryParams();
+        queryParams.setGoodsId(goodsId);
+        long count = memberEvaluationMapper.selectCount(queryParams.queryWrapper());
+        goods.setCommentNum((int) count);
 
-        if (goods == null) {
-            return;
+        queryParams.setGrade("GOOD");
+        long goodCount = memberEvaluationMapper.selectCount(queryParams.queryWrapper());
+        if (count != 0) {
+            double rate = (double) goodCount / count;
+            rate = Math.round(rate * 100.0) / 100.0;
+            goods.setGrade(rate * 100);
+        } else {
+            goods.setGrade(100.0);
         }
 
-        //修改商品评价数量
-        long commentNum = memberEvaluationService.getEvaluationCount(EvaluationQueryParams.builder().goodsId(goodsId).status("OPEN").build());
-        goods.setCommentNum((int) (commentNum));
-
-        //好评数量
-        long highPraiseNum = memberEvaluationService.getEvaluationCount(EvaluationQueryParams.builder().goodsId(goodsId).status("OPEN").grade(EvaluationGradeEnum.GOOD.name()).build());
-        //好评率
-        double grade = NumberUtil.mul(NumberUtil.div(highPraiseNum, goods.getCommentNum().doubleValue(), 2), 100);
-        goods.setGrade(grade);
-        LambdaUpdateWrapper<Goods> updateWrapper = new LambdaUpdateWrapper<>();
-        updateWrapper.eq(Goods::getId, goodsId);
-        updateWrapper.set(Goods::getCommentNum, goods.getCommentNum());
-        updateWrapper.set(Goods::getGrade, goods.getGrade());
-        this.update(updateWrapper);
-
+        goodsMapper.updateById(goods);
+        goodsSkuService.updateGoodsSkuGrade(goodsId, goods.getGrade(), goods.getCommentNum());
         cache.remove(CachePrefix.GOODS.getPrefix() + goodsId);
-
-
-        // 修改商品sku评价数量
-        this.goodsSkuService.updateGoodsSkuGrade(goodsId, grade, goods.getCommentNum());
-
-        Map<String, Object> updateIndexFieldsMap = EsIndexUtil.getUpdateIndexFieldsMap(MapUtil.builder(new HashMap<String, Object>()).put("goodsId", goodsId).build(), MapUtil.builder(new HashMap<String, Object>()).put("commentNum", goods.getCommentNum()).put("highPraiseNum", highPraiseNum).put("grade", grade).build());
-        applicationEventPublisher.publishEvent(new TransactionCommitSendMQEvent("更新商品索引信息", rocketmqCustomProperties.getGoodsTopic(), GoodsTagsEnum.UPDATE_GOODS_INDEX_FIELD.name(), JSONUtil.toJsonStr(updateIndexFieldsMap)));
     }
 
-    /**
-     * 更新商品的购买数量
-     *
-     * @param goodsId  商品ID
-     * @param buyCount 购买数量
-     */
     @Override
     public void updateGoodsBuyCount(String goodsId, int buyCount) {
-        this.update(new LambdaUpdateWrapper<Goods>()
+        goodsMapper.update(null, Wrappers.<Goods>lambdaUpdate()
                 .eq(Goods::getId, goodsId)
                 .set(Goods::getBuyCount, buyCount));
     }
@@ -543,110 +437,76 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateStoreDetail(Store store) {
-        UpdateWrapper updateWrapper = new UpdateWrapper<>()
-                .eq("store_id", store.getId())
-                .set("store_name", store.getStoreName())
-                .set("self_operated", store.getSelfOperated());
-        this.update(updateWrapper);
-        goodsSkuService.update(updateWrapper);
+        storeMetadata.updateStoreDetail(store);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void scheduleGoodsMarket(List<String> goodsIds, GoodsStatusEnum status, Date triggerTime, String reason) {
+        goodsMarketAuditManager.scheduleGoodsMarket(goodsIds, status, triggerTime, reason);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelGoodsMarketSchedule(String goodsId, GoodsStatusEnum status) {
+        goodsMarketAuditManager.cancelGoodsMarketSchedule(goodsId, status);
     }
 
     @Override
     public long countStoreGoodsNum(String storeId) {
-        return this.count(
-                new LambdaQueryWrapper<Goods>()
-                        .eq(Goods::getStoreId, storeId)
-                        .eq(Goods::getDeleteFlag, Boolean.FALSE)
-                        .eq(Goods::getAuthFlag, GoodsAuthEnum.PASS.name())
-                        .eq(Goods::getMarketEnable, GoodsStatusEnum.UPPER.name()));
+        return goodsMapper.selectCount(Wrappers.<Goods>lambdaQuery().eq(Goods::getStoreId, storeId));
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void categoryGoodsName(String categoryId) {
-        //获取分类下的商品
-        List<Goods> list = this.list(new LambdaQueryWrapper<Goods>().like(Goods::getCategoryPath, categoryId));
-        list.parallelStream().forEach(goods -> {
-            //移除redis中商品缓存
-            cache.remove(CachePrefix.GOODS.getPrefix() + goods.getId());
-        });
+        List<Goods> list = goodsMapper.selectList(Wrappers.<Goods>lambdaQuery().like(Goods::getCategoryPath, categoryId));
+        list.parallelStream().forEach(goods -> cache.remove(CachePrefix.GOODS.getPrefix() + goods.getId()));
     }
 
     @Override
     public void addGoodsCommentNum(Integer commentNum, String goodsId) {
-        this.baseMapper.addGoodsCommentNum(commentNum, goodsId);
+        goodsMapper.update(null, Wrappers.<Goods>lambdaUpdate()
+                .set(Goods::getCommentNum, commentNum)
+                .eq(Goods::getId, goodsId));
     }
 
     /**
-     * 更新商品状态
+     * 广播商品删除消息，供索引与下游缓存清理
      *
-     * @param goodsIds        商品ID
-     * @param goodsStatusEnum 商品状态
-     * @param goodsList       商品列表
-     */
-    private void updateGoodsStatus(List<String> goodsIds, GoodsStatusEnum goodsStatusEnum, List<Goods> goodsList) {
-        List<String> goodsCacheKeys = new ArrayList<>();
-        for (Goods goods : goodsList) {
-            goodsCacheKeys.add(CachePrefix.GOODS.getPrefix() + goods.getId());
-            goodsSkuService.updateGoodsSkuStatus(goods);
-        }
-        cache.multiDel(goodsCacheKeys);
-
-        if (GoodsStatusEnum.DOWN.equals(goodsStatusEnum)) {
-            this.deleteEsGoods(goodsIds);
-        } else {
-            this.updateEsGoods(goodsIds);
-        }
-
-
-        //下架商品发送消息
-        if (goodsStatusEnum.equals(GoodsStatusEnum.DOWN)) {
-            applicationEventPublisher.publishEvent(new TransactionCommitSendMQEvent("下架商品",
-                    rocketmqCustomProperties.getGoodsTopic(), GoodsTagsEnum.DOWN.name(), JSONUtil.toJsonStr(goodsIds)));
-        }
-    }
-
-    /**
-     * 发送生成ES商品索引
-     *
-     * @param goods 商品信息
+     * @param goodsIds 商品ID列表
      */
     @Transactional
-    public void generateEs(Goods goods) {
-        // 不生成没有审核通过且没有上架的商品
-        if (!GoodsStatusEnum.UPPER.name().equals(goods.getMarketEnable()) || !GoodsAuthEnum.PASS.name().equals(goods.getAuthFlag())) {
+    public void notifyGoodsDelete(List<String> goodsIds) {
+        goodsMarketAuditManager.notifyGoodsDelete(goodsIds);
+    }
+
+    /**
+     * 过滤商品名称、卖点、详情及参数项中的敏感词
+     *
+     * @param goodsOperationDTO 商品操作参数
+     */
+    private void filterGoodsSensitiveWords(GoodsOperationDTO goodsOperationDTO) {
+        if (goodsOperationDTO == null) {
             return;
         }
-        applicationEventPublisher.publishEvent(new TransactionCommitSendMQEvent("生成商品", rocketmqCustomProperties.getGoodsTopic(),
-                GoodsTagsEnum.GENERATOR_GOODS_INDEX.name(), goods.getId()));
+        goodsOperationDTO.setGoodsName(SensitiveWordsHelper.filter(SensitiveFilterScene.GOODS, goodsOperationDTO.getGoodsName()));
+        goodsOperationDTO.setSellingPoint(SensitiveWordsHelper.filter(SensitiveFilterScene.GOODS, goodsOperationDTO.getSellingPoint()));
+        goodsOperationDTO.setIntro(SensitiveWordsHelper.filter(SensitiveFilterScene.GOODS, goodsOperationDTO.getIntro()));
+        goodsOperationDTO.setMobileIntro(SensitiveWordsHelper.filter(SensitiveFilterScene.GOODS, goodsOperationDTO.getMobileIntro()));
+        if (CollUtil.isNotEmpty(goodsOperationDTO.getGoodsParamsDTOList())) {
+            for (GoodsParamsItemDTO goodsParamsItemDTO : goodsOperationDTO.getGoodsParamsDTOList()) {
+                goodsParamsItemDTO.setParamName(SensitiveWordsHelper.filter(SensitiveFilterScene.GOODS, goodsParamsItemDTO.getParamName()));
+                goodsParamsItemDTO.setParamValue(SensitiveWordsHelper.filter(SensitiveFilterScene.GOODS, goodsParamsItemDTO.getParamValue()));
+            }
+        }
     }
 
     /**
-     * 发送生成ES商品索引
+     * 根据首张商品原图填充商品实体各尺寸展示图字段
      *
-     * @param goodsIds 商品id
-     */
-    @Transactional
-    public void updateEsGoods(List<String> goodsIds) {
-        applicationEventPublisher.publishEvent(new TransactionCommitSendMQEvent("更新商品", rocketmqCustomProperties.getGoodsTopic(),
-                GoodsTagsEnum.UPDATE_GOODS_INDEX.name(), goodsIds));
-    }
-
-    /**
-     * 发送删除es索引的信息
-     *
-     * @param goodsIds 商品id
-     */
-    @Transactional
-    public void deleteEsGoods(List<String> goodsIds) {
-        applicationEventPublisher.publishEvent(new TransactionCommitSendMQEvent("删除商品", rocketmqCustomProperties.getGoodsTopic(),
-                GoodsTagsEnum.GOODS_DELETE.name(), JSONUtil.toJsonStr(goodsIds)));
-    }
-
-    /**
-     * 添加商品默认图片
-     *
-     * @param origin 图片
-     * @param goods  商品
+     * @param origin 原图地址
+     * @param goods  商品实体
      */
     private void setGoodsGalleryParam(String origin, Goods goods) {
         GoodsGallery goodsGallery = goodsGalleryService.getGoodsGallery(origin);
@@ -656,17 +516,11 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
     }
 
     /**
-     * 检查商品信息
-     * 如果商品是虚拟商品则无需配置配送模板
-     * 如果商品是实物商品需要配置配送模板
-     * 判断商品是否存在
-     * 判断商品是否需要审核
-     * 判断当前用户是否为店铺
+     * 校验商品类型、运费模板、归属店铺权限并初始化默认统计值与审核状态
      *
-     * @param goods 商品
+     * @param goods 待保存或更新的商品实体
      */
     private void checkGoods(Goods goods) {
-        //判断商品类型
         switch (goods.getGoodsType()) {
             case "PHYSICAL_GOODS":
                 if ("0".equals(goods.getTemplateId())) {
@@ -674,6 +528,8 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
                 }
                 break;
             case "VIRTUAL_GOODS":
+            case "E_COUPON":
+            case "APPOINTMENT_GOODS":
                 if (!"0".equals(goods.getTemplateId())) {
                     goods.setTemplateId("0");
                 }
@@ -681,111 +537,72 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
             default:
                 throw new ServiceException(ResultCode.GOODS_TYPE_ERROR);
         }
-        //检查商品是否存在--修改商品时使用
+
+        Goods oldGoods = null;
         if (goods.getId() != null) {
-            this.checkExist(goods.getId());
+            oldGoods = this.checkExist(goods.getId());
         } else {
-            //评论次数
             goods.setCommentNum(0);
-            //购买次数
             goods.setBuyCount(0);
-            //购买次数
             goods.setQuantity(0);
-            //商品评分
             goods.setGrade(100.0);
         }
 
-        //获取商品系统配置决定是否审核
         Setting setting = settingService.get(SettingEnum.GOODS_SETTING.name());
-        GoodsSetting goodsSetting = JSONUtil.toBean(setting.getSettingValue(), GoodsSetting.class);
-        //是否需要审核
-        goods.setAuthFlag(Boolean.TRUE.equals(goodsSetting.getGoodsCheck()) ? GoodsAuthEnum.TOBEAUDITED.name() : GoodsAuthEnum.PASS.name());
-        //判断当前用户是否为店铺
-        if (Objects.requireNonNull(UserContext.getCurrentUser()).getRole().equals(UserEnums.STORE)) {
-            StoreVO storeDetail = this.storeService.getStoreDetail();
-            if (storeDetail.getSelfOperated() != null) {
-                goods.setSelfOperated(storeDetail.getSelfOperated());
+        GoodsSetting goodsSetting = JSON.parseObject(setting.getSettingValue(), GoodsSetting.class);
+        AuthUser currentUser = Objects.requireNonNull(UserContext.getCurrentUser());
+        if (currentUser.getRole().equals(UserEnums.STORE)) {
+            if (oldGoods != null && !currentUser.getStoreId().equals(oldGoods.getStoreId())) {
+                throw new ServiceException(ResultCode.USER_AUTHORITY_ERROR);
             }
+            StoreVO storeDetail = this.storeService.getStoreDetail();
             goods.setStoreId(storeDetail.getId());
             goods.setStoreName(storeDetail.getStoreName());
             goods.setSelfOperated(storeDetail.getSelfOperated());
+            Boolean needsReview = goodsSetting.getGoodsCheck();
+            if (Boolean.TRUE.equals(storeDetail.getSelfOperated())
+                    && goodsSetting.getSelfOperatedGoodsCheck() != null) {
+                needsReview = goodsSetting.getSelfOperatedGoodsCheck();
+            }
+            goods.setAuthFlag(Boolean.TRUE.equals(needsReview)
+                    ? GoodsAuthEnum.TOBEAUDITED.name() : GoodsAuthEnum.PASS.name());
         } else {
             throw new ServiceException(ResultCode.STORE_NOT_LOGIN_ERROR);
         }
     }
 
     /**
-     * 判断商品是否存在
+     * 校验商品是否存在，不存在时抛出业务异常
      *
-     * @param goodsId 商品id
-     * @return 商品信息
+     * @param goodsId 商品ID
+     * @return 商品实体
      */
     private Goods checkExist(String goodsId) {
         Goods goods = getById(goodsId);
         if (goods == null) {
-            log.error("商品ID为" + goodsId + "的商品不存在");
             throw new ServiceException(ResultCode.GOODS_NOT_EXIST);
         }
         return goods;
     }
 
-
     /**
-     * 获取UpdateWrapper（检查用户越权）
+     * 构造带当前登录店铺权限限定条件的更新包装器
      *
-     * @return updateWrapper
+     * @return 绑定 storeId 的更新包装器
      */
     private LambdaUpdateWrapper<Goods> getUpdateWrapperByStoreAuthority() {
-        LambdaUpdateWrapper<Goods> updateWrapper = new LambdaUpdateWrapper<>();
-        AuthUser authUser = this.checkStoreAuthority();
-        if (authUser != null) {
-            updateWrapper.eq(Goods::getStoreId, authUser.getStoreId());
-        }
-        return updateWrapper;
-    }
-
-
-    /**
-     * 检查当前登录的店铺
-     *
-     * @return 当前登录的店铺
-     */
-    private AuthUser checkStoreAuthority() {
-        AuthUser currentUser = UserContext.getCurrentUser();
-        //如果当前会员不为空，且为店铺角色
-        if (currentUser != null && (currentUser.getRole().equals(UserEnums.STORE) && currentUser.getStoreId() != null)) {
-            return currentUser;
-        }
-        return null;
+        AuthUser authUser = UserContext.requireStoreUser();
+        return Wrappers.<Goods>lambdaUpdate().eq(Goods::getStoreId, authUser.getStoreId());
     }
 
     /**
-     * 检查当前登录的店铺
+     * 构造带当前登录店铺权限限定条件的查询包装器
      *
-     * @return 当前登录的店铺
-     */
-    private AuthUser checkManagerAuthority() {
-        AuthUser currentUser = UserContext.getCurrentUser();
-        //如果当前会员不为空，且为店铺角色
-        if (currentUser != null && (currentUser.getRole().equals(UserEnums.MANAGER))) {
-            return currentUser;
-        } else {
-            throw new ServiceException(ResultCode.USER_AUTHORITY_ERROR);
-        }
-    }
-
-    /**
-     * 获取QueryWrapper（检查用户越权）
-     *
-     * @return queryWrapper
+     * @return 绑定 storeId 的查询包装器
      */
     private LambdaQueryWrapper<Goods> getQueryWrapperByStoreAuthority() {
-        LambdaQueryWrapper<Goods> queryWrapper = new LambdaQueryWrapper<>();
-        AuthUser authUser = this.checkStoreAuthority();
-        if (authUser != null) {
-            queryWrapper.eq(Goods::getStoreId, authUser.getStoreId());
-        }
-        return queryWrapper;
+        AuthUser authUser = UserContext.requireStoreUser();
+        return Wrappers.<Goods>lambdaQuery().eq(Goods::getStoreId, authUser.getStoreId());
     }
 
 }

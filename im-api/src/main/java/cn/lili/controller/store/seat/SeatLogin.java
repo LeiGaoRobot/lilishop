@@ -3,12 +3,11 @@ package cn.lili.controller.store.seat;
 import cn.lili.common.enums.ResultUtil;
 import cn.lili.common.vo.ResultMessage;
 import cn.lili.modules.im.service.SeatService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiImplicitParam;
-import io.swagger.annotations.ApiImplicitParams;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,31 +21,31 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @Slf4j
 @RestController
-@Api(tags = "坐席端")
+@Tag(name = "坐席端")
 @RequestMapping("/seat/login")
+@RequiredArgsConstructor
 public class SeatLogin {
 
-    @Autowired
-    private SeatService seatService;
+    /** 客服坐席服务 */
+    private final SeatService seatService;
 
-    @ApiOperation(value = "登录接口")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "username", value = "用户名", required = true, paramType = "query"),
-            @ApiImplicitParam(name = "password", value = "密码", required = true, paramType = "query")
-    })
+    @Operation(description = "登录接口")
+    @Parameter(name = "username", description = "用户名", required = true)
+    @Parameter(name = "password", description = "密码", required = true)
     @PostMapping("/userLogin")
     public ResultMessage<Object> userLogin(String username, String password) {
         return ResultUtil.data(this.seatService.usernameLogin(username, password));
     }
 
-    @ApiOperation(value = "商家快捷登录客服")
+    @Operation(description = "商家快捷登录客服")
+    @Parameter(name = "code", description = "验证码", required = true)
     @PostMapping("/quicklogin")
     public ResultMessage<Object> quickLogin(String code) {
         return ResultUtil.data(this.seatService.quickLogin(code));
     }
 
 
-    @ApiOperation(value = "登出")
+    @Operation(description = "登出")
     @PostMapping("/logout")
     public ResultMessage<Object> logout() {
         //todo

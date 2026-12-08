@@ -3,13 +3,14 @@ package cn.lili.modules.goods.entity.dto;
 import cn.lili.common.validation.EnumValue;
 import cn.lili.modules.goods.entity.enums.GoodsSalesModeEnum;
 import cn.lili.modules.goods.entity.enums.GoodsTypeEnum;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import lombok.*;
 import org.hibernate.validator.constraints.Length;
 
-import javax.validation.Valid;
-import javax.validation.constraints.*;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -30,116 +31,137 @@ public class GoodsOperationDTO implements Serializable {
 
     private static final long serialVersionUID = -509667581371776913L;
 
-    @ApiModelProperty(hidden = true)
+    @Schema(description = "商品id", hidden = true)
     private String goodsId;
 
-    @ApiModelProperty(value = "商品价格", required = true)
+    @Schema(description = "商品价格（元）", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "商品价格不能为空")
     @Min(value = 0, message = "商品价格不能为负数")
     @Max(value = 99999999, message = "商品价格不能超过99999999")
-    private Double price;
+    private BigDecimal price;
 
-    @ApiModelProperty(value = "分类path")
+    @Schema(description = "分类path")
     private String categoryPath;
 
-    @ApiModelProperty(value = "店铺分类id", required = true)
+    @Schema(description = "店铺分类id", requiredMode = Schema.RequiredMode.REQUIRED)
     @Size(max = 200, message = "选择了太多店铺分类")
     private String storeCategoryPath;
 
-    @ApiModelProperty(value = "品牌id")
+    @Schema(description = "品牌id")
     @Min(value = 0, message = "品牌值不正确")
     private String brandId;
 
-    @ApiModelProperty(value = "商品名称", required = true)
+    @Schema(description = "商品名称", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotEmpty(message = "商品名称不能为空")
     @Length(max = 50, message = "商品名称不能超过50个字符")
     private String goodsName;
 
-    @ApiModelProperty(value = "详情")
+    @Schema(description = "SPU编码，前端进入发布页时生成并随表单提交，为空时后端兜底生成")
+    private String spuSn;
+
+    @Schema(description = "详情")
     private String intro;
 
-    @ApiModelProperty(value = "商品移动端详情")
+    @Schema(description = "商品移动端详情")
     private String mobileIntro;
 
-    @ApiModelProperty(value = "库存")
+    @Schema(description = "库存")
     @Min(value = 0, message = "库存不能为负数")
     @Max(value = 99999999, message = "库存不能超过99999999")
     private Integer quantity;
 
-    @ApiModelProperty(value = "是否立即发布")
+    @Schema(description = "是否立即发布")
     private Boolean release;
 
-    @ApiModelProperty(value = "是否是推荐商品")
+    @Schema(description = "是否是推荐商品")
     private Boolean recommend;
 
-    @ApiModelProperty(value = "商品参数")
-    private List<GoodsParamsDTO> goodsParamsDTOList;
+    /**
+     * 商品参数三态：
+     * <ul>
+     *   <li>非空数组：写入该 JSON，并按解析结果重建倒排表</li>
+     *   <li>空数组 {@code []}：写入 {@code "[]"}，并清空该商品的倒排行</li>
+     *   <li>缺字段 / {@code null}：不更新 {@code li_goods.params}，倒排表保持原样（不是清空）</li>
+     * </ul>
+     */
+    @Schema(description = "商品参数。非空数组写入 JSON 并重建倒排；空数组 [] 写入 \"[]\" 并清空倒排；缺字段/null 表示本次不更新参数")
+    private List<GoodsParamsItemDTO> goodsParamsDTOList;
 
-    @ApiModelProperty(value = "商品图片")
+    @Schema(description = "商品图片")
     private List<String> goodsGalleryList;
 
-    @ApiModelProperty(value = "运费模板id,不需要运费模板时值是0", required = true)
+    @Schema(description = "运费模板id,不需要运费模板时值是0", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "运费模板不能为空，没有运费模板时，传值0")
     @Min(value = 0, message = "运费模板值不正确")
     private String templateId;
 
-    @ApiModelProperty(value = "卖点")
+    @Schema(description = "卖点")
     private String sellingPoint;
 
     /**
+     * 销售模式兼容字段，发品请求统一按 RETAIL（零售）处理。
      * @see cn.lili.modules.goods.entity.enums.GoodsSalesModeEnum
      */
-    @ApiModelProperty(value = "销售模式", required = true)
-    private String salesModel;
+    @Schema(description = "销售模式（兼容字段，固定零售）", allowableValues = "RETAIL")
+    @Builder.Default
+    private String salesModel = GoodsSalesModeEnum.RETAIL.name();
 
-    @ApiModelProperty(value = "是否有规格", hidden = true)
+    @Schema(description = "是否有规格", hidden = true)
     private String haveSpec;
 
-    @ApiModelProperty(value = "商品单位", required = true)
+    @Schema(description = "商品单位", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotEmpty(message = "商品单位不能为空")
     private String goodsUnit;
 
-    @ApiModelProperty(value = "商品描述")
+    @Schema(description = "商品描述")
     private String info;
 
-    @ApiModelProperty(value = "是否重新生成sku数据")
+    @Schema(description = "是否重新生成sku数据")
+    @Builder.Default
     private Boolean regeneratorSkuFlag = true;
 
     /**
      * @see cn.lili.modules.goods.entity.enums.GoodsTypeEnum
      */
-    @ApiModelProperty(value = "商品类型")
-    @EnumValue(strValues = {"PHYSICAL_GOODS", "VIRTUAL_GOODS", "E_COUPON"}, message = "商品类型参数值错误")
+    @Schema(description = "商品类型")
+    @EnumValue(strValues = {"PHYSICAL_GOODS", "VIRTUAL_GOODS", "E_COUPON", "APPOINTMENT_GOODS"}, message = "商品类型参数值错误")
     private String goodsType;
 
     /**
      * 商品视频
      */
-    @ApiModelProperty(value = "商品视频")
+    @Schema(description = "商品视频")
     private String goodsVideo;
 
 
-    @ApiModelProperty(value = "sku列表")
+    @Schema(description = "sku列表")
     @Valid
     private List<Map<String, Object>> skuList;
 
-    @ApiModelProperty(value = "是否为商品模版")
+    @Schema(description = "是否为商品模版")
+    @Builder.Default
     private Boolean goodsTemplateFlag = false;
-    /**
-     * 批发商品规则
-     */
-    @ApiModelProperty(value = "批发商品规则")
-    private List<WholesaleDTO> wholesaleList;
 
-    @ApiModelProperty(value = "注意事项")
+    @Schema(description = "注意事项")
     private String needingAttention;
 
 
-    @ApiModelProperty(value = "是否为年度会员专属")
+    @Schema(description = "是否为年度客户专属")
     private Boolean annualFeeExclusive;
 
-    @ApiModelProperty(value = "浏览权限")
+    @Schema(description = "浏览权限")
     private String browsePermissions;
+
+    @Schema(description = "预约商品设置（发品）")
+    private Map<String, Object> appointmentSettings;
+
+    @Schema(description = "预约时段模板（发品）")
+    private Map<String, Object> appointmentSlotTemplate;
+
+    /** 返回统一的零售模式，避免旧请求恢复已下线的销售方式。 */
+    public String getSalesModel() {
+        return GoodsSalesModeEnum.RETAIL.name();
+    }
 
     public String getGoodsName() {
         //对商品对名称做一个极限处理。这里没有用xss过滤是因为xss过滤为全局过滤，影响很大。
@@ -160,7 +182,7 @@ public class GoodsOperationDTO implements Serializable {
         this.goodsUnit = goodsImportDTO.getGoodsUnit();
         this.goodsType = GoodsTypeEnum.PHYSICAL_GOODS.name();
         this.release = goodsImportDTO.getRelease();
-        this.recommend=false;
+        this.recommend = false;
 
         Map<String, Object> map = new HashMap<>();
         map.put("sn", goodsImportDTO.getSn());

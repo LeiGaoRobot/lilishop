@@ -1,9 +1,9 @@
 package cn.lili.modules.order.order.entity.dto;
 
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
-
-import javax.validation.constraints.NotBlank;
 
 /**
  * 交易投诉DTO
@@ -15,25 +15,20 @@ import javax.validation.constraints.NotBlank;
 public class OrderComplaintDTO {
 
     @NotBlank
-    @ApiModelProperty(value = "投诉主题")
+    @Size(max = 255)
+    @Schema(description = "投诉主题")
     private String complainTopic;
 
     @NotBlank
-    @ApiModelProperty(value = "投诉内容")
+    @Size(max = 255)
+    @Schema(description = "投诉内容")
     private String content;
 
-    @ApiModelProperty(value = "投诉凭证图片")
+    @Schema(description = "投诉凭证图片")
     private String images;
 
     @NotBlank
-    @ApiModelProperty(value = "订单号")
-    private String orderSn;
-
-    @NotBlank
-    @ApiModelProperty(value = "商品id")
-    private String goodsId;
-
-    @NotBlank
-    @ApiModelProperty(value = "sku主键")
-    private String skuId;
+    @Size(max = 64)
+    @Schema(description = "关联li_after_sale.sn，仅允许投诉当前买家被商家拒绝或终止的售后单")
+    private String afterSaleSn;
 }

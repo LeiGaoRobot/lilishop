@@ -1,14 +1,14 @@
 package cn.lili.modules.member.entity.vo;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.util.Date;
 
 /**
- * 会员评价VO
+ * 客户评价VO
  *
  * @author Bulbasaur
  * @since 2020/11/30 15:00
@@ -16,38 +16,65 @@ import java.util.Date;
 @Data
 public class MemberEvaluationListVO {
 
-    @ApiModelProperty(value = "评论ID")
+    @Schema(description = "评论ID")
     private String id;
 
-    @ApiModelProperty(value = "会员名称")
+    @Schema(description = "客户ID")
+    private String memberId;
+
+    @Schema(description = "店铺ID")
+    private String storeId;
+
+    @Schema(description = "店铺名称")
+    private String storeName;
+
+    @Schema(description = "评价图片")
+    private String images;
+
+    @Schema(description = "客户名称")
     private String memberName;
 
-    @ApiModelProperty(value = "商品名称")
+    @Schema(description = "客户头像")
+    private String memberProfile;
+
+    @Schema(description = "商品名称")
     private String goodsName;
 
-    @ApiModelProperty(value = "好中差评", allowableValues = "GOOD,NEUTRAL,BAD")
+    @Schema(description = "商品图片")
+    private String goodsImage;
+
+    @Schema(description = "订单号")
+    private String orderNo;
+
+    @Schema(description = "商品ID")
+    private String goodsId;
+
+    @Schema(description = "好中差评", allowableValues = "GOOD,NEUTRAL,BAD")
     private String grade;
 
-    @ApiModelProperty(value = "评价内容")
+    @Schema(description = "评价内容")
     private String content;
 
-    @ApiModelProperty(value = "状态 ", allowableValues = " OPEN 正常 ,CLOSE 关闭")
+    @Schema(description = "状态 ", allowableValues = " OPEN 正常 ,CLOSE 关闭")
     private String status;
 
-    @ApiModelProperty(value = "回复状态")
+    @Schema(description = "回复状态")
     private Boolean replyStatus;
 
-    @ApiModelProperty(value = "创建时间")
+    @Schema(description = "是否置顶")
+    private Boolean top;
+
+    @Schema(description = "创建时间")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date createTime;
 
-    @ApiModelProperty(value = "物流评分")
+    @Schema(description = "物流评分")
     private Integer deliveryScore;
 
-    @ApiModelProperty(value = "服务评分")
+    @Schema(description = "服务评分")
     private Integer serviceScore;
 
-    @ApiModelProperty(value = "描述评分")
+    @Schema(description = "描述评分")
     private Integer descriptionScore;
 }

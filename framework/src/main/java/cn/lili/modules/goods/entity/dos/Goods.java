@@ -4,10 +4,9 @@ import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.http.HtmlUtil;
-import cn.hutool.json.JSONUtil;
+import com.alibaba.fastjson2.JSON;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
-import cn.lili.modules.goods.entity.dto.DraftGoodsDTO;
 import cn.lili.modules.goods.entity.dto.GoodsOperationDTO;
 import cn.lili.modules.goods.entity.enums.GoodsAuthEnum;
 import cn.lili.modules.goods.entity.enums.GoodsSalesModeEnum;
@@ -15,17 +14,19 @@ import cn.lili.modules.goods.entity.enums.GoodsStatusEnum;
 import cn.lili.modules.goods.entity.enums.GoodsTypeEnum;
 import cn.lili.mybatis.BaseEntity;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.xkcoding.http.util.StringUtil;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.hibernate.validator.constraints.Length;
 
-import javax.validation.constraints.Max;
-import javax.validation.constraints.Min;
-import javax.validation.constraints.NotEmpty;
-import javax.validation.constraints.NotNull;
+import java.math.BigDecimal;
+import java.util.Date;
 import java.util.Map;
 
 /**
@@ -37,140 +38,168 @@ import java.util.Map;
 @EqualsAndHashCode(callSuper = true)
 @Data
 @TableName("li_goods")
-@ApiModel(value = "商品")
+@Schema(description = "商品")
 public class Goods extends BaseEntity {
 
     private static final long serialVersionUID = 370683495251252601L;
 
-    @ApiModelProperty(value = "商品名称")
+    @Schema(description = "商品名称")
     @NotEmpty(message = "商品名称不能为空")
     @Length(max = 100, message = "商品名称太长，不能超过100个字符")
     private String goodsName;
 
-    @ApiModelProperty(value = "商品价格", required = true)
+    @Schema(description = "SPU编码")
+    private String spuSn;
+
+    @Schema(description = "商品价格（元）", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "商品价格不能为空")
     @Min(value = 0, message = "商品价格不能为负数")
     @Max(value = 99999999, message = "商品价格不能超过99999999")
-    private Double price;
+    private BigDecimal price;
 
-    @ApiModelProperty(value = "品牌id")
+    @Schema(description = "品牌id")
     private String brandId;
 
-    @ApiModelProperty(value = "分类path")
+    @Schema(description = "分类path")
     private String categoryPath;
 
-    @ApiModelProperty(value = "计量单位")
+    @Schema(description = "计量单位")
     private String goodsUnit;
 
 
     @Length(max = 60, message = "商品卖点太长，不能超过60个字符")
-    @ApiModelProperty(value = "卖点")
+    @Schema(description = "卖点")
     private String sellingPoint;
 
     /**
      * @see GoodsStatusEnum
      */
-    @ApiModelProperty(value = "上架状态")
+    @Schema(description = "上架状态")
     private String marketEnable;
 
-    @ApiModelProperty(value = "详情")
+    @Schema(description = "详情")
     private String intro;
 
-    @ApiModelProperty(value = "购买数量")
+    @Schema(description = "购买数量")
     private Integer buyCount;
 
     @Max(value = 99999999, message = "库存不能超过99999999")
-    @ApiModelProperty(value = "库存")
+    @Schema(description = "库存")
     private Integer quantity;
 
-    @ApiModelProperty(value = "商品好评率")
+    @Schema(description = "商品好评率")
     private Double grade;
 
-    @ApiModelProperty(value = "缩略图路径")
+    @Schema(description = "缩略图路径")
     private String thumbnail;
 
-    @ApiModelProperty(value = "小图路径")
+    @Schema(description = "小图路径")
     private String small;
 
-    @ApiModelProperty(value = "原图路径")
+    @Schema(description = "原图路径")
     private String original;
 
-    @ApiModelProperty(value = "店铺分类id")
+    @Schema(description = "店铺分类id")
     private String storeCategoryPath;
 
-    @ApiModelProperty(value = "评论数量")
+    @Schema(description = "评论数量")
     private Integer commentNum;
 
-    @ApiModelProperty(value = "卖家id")
+    @Schema(description = "卖家id")
     private String storeId;
 
-    @ApiModelProperty(value = "卖家名字")
+    @Schema(description = "卖家名字")
     private String storeName;
 
-    @ApiModelProperty(value = "运费模板id")
+    @Schema(description = "运费模板id")
     private String templateId;
 
     /**
      * @see GoodsAuthEnum
      */
-    @ApiModelProperty(value = "审核状态")
+    @Schema(description = "审核状态")
     private String authFlag;
 
-    @ApiModelProperty(value = "审核信息")
+    @Schema(description = "审核信息")
     private String authMessage;
 
-    @ApiModelProperty(value = "下架原因")
+    @Schema(description = "下架原因")
     private String underMessage;
 
-    @ApiModelProperty(value = "是否自营")
+    @Schema(description = "计划上架时间（到秒，yyyy-MM-dd HH:mm:ss）")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date scheduledUpperTime;
+
+    @Schema(description = "计划上架原因")
+    private String scheduledUpperReason;
+
+    @Schema(description = "计划下架时间（到秒，yyyy-MM-dd HH:mm:ss）")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date scheduledDownTime;
+
+    @Schema(description = "计划下架原因")
+    private String scheduledDownReason;
+
+    @Schema(description = "是否自营")
     private Boolean selfOperated;
 
-    @ApiModelProperty(value = "商品移动端详情")
+    @Schema(description = "商品移动端详情")
     private String mobileIntro;
 
-    @ApiModelProperty(value = "商品视频")
+    @Schema(description = "商品视频")
     private String goodsVideo;
 
 
-    @ApiModelProperty(value = "是否为推荐商品", required = true)
+    @Schema(description = "是否为推荐商品", requiredMode = Schema.RequiredMode.REQUIRED)
     private Boolean recommend;
 
     /**
+     * 销售模式兼容字段，统一按 RETAIL（零售）处理历史值。
      * @see cn.lili.modules.goods.entity.enums.GoodsSalesModeEnum
      */
-    @ApiModelProperty(value = "销售模式", required = true)
+    @Schema(description = "销售模式（兼容字段，固定零售）", allowableValues = "RETAIL")
     private String salesModel;
 
 
     /**
      * @see cn.lili.modules.goods.entity.enums.GoodsTypeEnum
      */
-    @ApiModelProperty(value = "商品类型", required = true)
+    @Schema(description = "商品类型", requiredMode = Schema.RequiredMode.REQUIRED)
     private String goodsType;
 
-    @ApiModelProperty(value = "商品参数json", hidden = true)
+    /**
+     * 商品参数 JSON。与倒排表 {@code li_goods_search_param} 同源：实体上的最终值才是写倒排的输入。
+     * {@code null} 表示本次不更新该列（edit 走 updateById 时该列不进 UPDATE）。
+     */
+    @Schema(description = "商品参数json。null 表示本次不更新该列，空数组 [] 表示清空参数", hidden = true)
     private String params;
 
+
+    /** 返回统一的零售模式，兼容历史商品和缓存数据。 */
+    public String getSalesModel() {
+        return GoodsSalesModeEnum.RETAIL.name();
+    }
 
     public Goods() {
     }
 
     public Goods(GoodsOperationDTO goodsOperationDTO) {
         this.goodsName = goodsOperationDTO.getGoodsName();
+        this.spuSn = goodsOperationDTO.getSpuSn();
         this.categoryPath = goodsOperationDTO.getCategoryPath();
         this.storeCategoryPath = goodsOperationDTO.getStoreCategoryPath();
         this.brandId = goodsOperationDTO.getBrandId();
         this.templateId = goodsOperationDTO.getTemplateId();
         this.recommend = goodsOperationDTO.getRecommend();
         this.sellingPoint = goodsOperationDTO.getSellingPoint();
-        this.salesModel = goodsOperationDTO.getSalesModel();
+        this.salesModel = GoodsSalesModeEnum.RETAIL.name();
         this.goodsUnit = goodsOperationDTO.getGoodsUnit();
         this.intro = goodsOperationDTO.getIntro();
         this.mobileIntro = goodsOperationDTO.getMobileIntro();
         this.goodsVideo = goodsOperationDTO.getGoodsVideo();
         this.price = goodsOperationDTO.getPrice();
-        if (goodsOperationDTO.getGoodsParamsDTOList() != null && goodsOperationDTO.getGoodsParamsDTOList().isEmpty()) {
-            this.params = JSONUtil.toJsonStr(goodsOperationDTO.getGoodsParamsDTOList());
+        if (goodsOperationDTO.getGoodsParamsDTOList() != null) {
+            this.params = JSON.toJSONString(goodsOperationDTO.getGoodsParamsDTOList());
         }
         //如果立即上架则
         this.marketEnable = Boolean.TRUE.equals(goodsOperationDTO.getRelease()) ? GoodsStatusEnum.UPPER.name() : GoodsStatusEnum.DOWN.name();
@@ -179,14 +208,13 @@ public class Goods extends BaseEntity {
 
         //循环sku，判定sku是否有效
         for (Map<String, Object> sku : goodsOperationDTO.getSkuList()) {
-            //判定参数不能为空
-            if (!sku.containsKey("sn") || sku.get("sn") == null) {
-                throw new ServiceException(ResultCode.GOODS_SKU_SN_ERROR);
-            }
-            if ((!sku.containsKey("price") || StringUtil.isEmpty(sku.get("price").toString()) || Convert.toDouble(sku.get("price")) <= 0) && !goodsOperationDTO.getSalesModel().equals(GoodsSalesModeEnum.WHOLESALE.name())) {
+            //SKU编码(sn)由后端自动生成，不再要求前端必传
+            BigDecimal skuPrice = Convert.toBigDecimal(sku.get("price"), null);
+            if (skuPrice == null || skuPrice.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new ServiceException(ResultCode.GOODS_SKU_PRICE_ERROR);
             }
-            if ((!sku.containsKey("cost") || StringUtil.isEmpty(sku.get("cost").toString()) || Convert.toDouble(sku.get("cost")) <= 0) && !goodsOperationDTO.getSalesModel().equals(GoodsSalesModeEnum.WHOLESALE.name())) {
+            BigDecimal skuCost = Convert.toBigDecimal(sku.get("cost"), null);
+            if (skuCost == null || skuCost.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new ServiceException(ResultCode.GOODS_SKU_COST_ERROR);
             }
             //虚拟商品没有重量字段
@@ -196,38 +224,18 @@ public class Goods extends BaseEntity {
             if (!sku.containsKey("quantity") || StringUtil.isEmpty(sku.get("quantity").toString()) || Convert.toInt(sku.get("quantity").toString()) < 0) {
                 throw new ServiceException(ResultCode.GOODS_SKU_QUANTITY_ERROR);
             }
-            sku.values().forEach(i -> {
-                if (CharSequenceUtil.isBlank(i.toString())) {
+            sku.forEach((key, value) -> {
+                //SKU编码(sn)允许为空，空值由后端生成
+                if ("sn".equals(key)) {
+                    return;
+                }
+                if (CharSequenceUtil.isBlank(value.toString())) {
                     throw new ServiceException(ResultCode.MUST_HAVE_GOODS_SKU_VALUE);
                 }
             });
 
 
         }
-    }
-
-    public Goods(DraftGoodsDTO goodsDTO) {
-        this.goodsName = goodsDTO.getGoodsName();
-        this.categoryPath = goodsDTO.getCategoryPath();
-        this.storeCategoryPath = goodsDTO.getStoreCategoryPath();
-        this.brandId = goodsDTO.getBrandId();
-        this.templateId = goodsDTO.getTemplateId();
-        this.recommend = goodsDTO.getRecommend();
-        this.sellingPoint = goodsDTO.getSellingPoint();
-        this.salesModel = goodsDTO.getSalesModel();
-        this.goodsUnit = goodsDTO.getGoodsUnit();
-        this.intro = goodsDTO.getIntro();
-        this.mobileIntro = goodsDTO.getMobileIntro();
-        this.goodsVideo = goodsDTO.getGoodsVideo();
-        this.price = goodsDTO.getPrice();
-        if (CollectionUtil.isNotEmpty(goodsDTO.getGoodsParamsDTOList())){
-            this.params = JSONUtil.toJsonStr(goodsDTO.getGoodsParamsDTOList());
-        }
-        //如果立即上架则
-        this.marketEnable = GoodsStatusEnum.DOWN.name();
-        this.goodsType = goodsDTO.getGoodsType();
-        this.grade = 100D;
-
     }
 
     public String getIntro() {

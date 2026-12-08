@@ -1,17 +1,15 @@
 package cn.lili.common.security.filter;
 
-
 import cn.hutool.core.text.CharSequenceUtil;
-import cn.hutool.http.HtmlUtil;
 import cn.hutool.json.JSONUtil;
+import jakarta.servlet.ReadListener;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.owasp.html.HtmlPolicyBuilder;
 import org.owasp.html.PolicyFactory;
 
-import javax.servlet.ReadListener;
-import javax.servlet.ServletInputStream;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletRequestWrapper;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -51,6 +49,19 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
     //带有超链接的标签
     private static final String[] allowAttributes = {"style", "src", "href", "target", "width", "height"};
 
+    /**
+     * OWASP HTML 安全清洗策略（不可变且线程安全，作为静态常量全局单例复用，避免每次请求重复构建）
+     */
+    private static final PolicyFactory POLICY = new HtmlPolicyBuilder()
+            .allowStandardUrlProtocols()
+            // 所有允许的标签
+            .allowElements(allowedTags)
+            // 内容标签转化为div
+            .allowElements((elementName, attributes) -> "div", needTransformTags)
+            .allowAttributes(allowAttributes).onElements(linkTags)
+            .allowStyling()
+            .toFactory();
+
     public XssHttpServletRequestWrapper(HttpServletRequest request) {
         super(request);
     }
@@ -77,11 +88,11 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
      */
     @Override
     public String getParameter(String name) {
-        String value = super.getParameter(name);
-        if (value == null) {
+        String description = super.getParameter(name);
+        if (description == null) {
             return null;
         }
-        return filterXss(name, value);
+        return filterXss(name, description);
     }
 
     /**
@@ -89,11 +100,11 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
      */
     @Override
     public Object getAttribute(String name) {
-        Object value = super.getAttribute(name);
-        if (value instanceof String) {
-            value = filterXss(name, (String) value);
+        Object description = super.getAttribute(name);
+        if (description instanceof String) {
+            description = filterXss(name, (String) description);
         }
-        return value;
+        return description;
     }
 
     /**
@@ -101,11 +112,11 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
      */
     @Override
     public String getHeader(String name) {
-        String value = super.getHeader(name);
-        if (value == null) {
+        String description = super.getHeader(name);
+        if (description == null) {
             return null;
         }
-        return filterXss(name, value);
+        return filterXss(name, description);
     }
 
     @Override
@@ -121,10 +132,10 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
                 String[] values = entry.getValue();
                 //遍历数组
                 for (int i = 0; i < values.length; i++) {
-                    String value = values[i];
-                    value = filterXss(entry.getKey(), value);
+                    String description = values[i];
+                    description = filterXss(entry.getKey(), description);
                     //将转义后的数据放回数组中
-                    values[i] = value;
+                    values[i] = description;
                 }
 
                 //将转义后的数组put到linkMap当中
@@ -214,7 +225,7 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
             }
 
             //将json字符串转换为字节
-            final ByteArrayInputStream bis = new ByteArrayInputStream(body.toString().getBytes());
+            final ByteArrayInputStream bis = new ByteArrayInputStream(body.toString().getBytes(StandardCharsets.UTF_8));
             //实现接口
             return new ServletInputStream() {
                 @Override
@@ -256,22 +267,19 @@ public class XssHttpServletRequestWrapper extends HttpServletRequestWrapper {
 
     }
 
+    /**
+     * 对输入内容执行 XSS 安全清洗。
+     * 直接返回经 OWASP 策略清洗后的结果，禁止二次调用 HtmlUtil.unescape 进行反转义，
+     * 避免攻击者通过 HTML 实体编码绕过过滤器并在反转义后还原出恶意可执行脚本。
+     *
+     * @param value 原始输入字符串
+     * @return 清洗后的安全字符串
+     */
     private String cleanXSS(String value) {
         if (value != null) {
-            // 自定义策略
-            PolicyFactory policy = new HtmlPolicyBuilder()
-                    .allowStandardUrlProtocols()
-                    //所有允许的标签
-                    .allowElements(allowedTags)
-                    //内容标签转化为div
-                    .allowElements((elementName, attributes) -> "div", needTransformTags)
-                    .allowAttributes(allowAttributes).onElements(linkTags)
-                    .allowStyling()
-                    .toFactory();
-            // basic prepackaged policies for links, tables, integers, images, styles, blocks
-            value = policy.sanitize(value);
+            return POLICY.sanitize(value);
         }
-        return HtmlUtil.unescape(value);
+        return null;
     }
 
     /**

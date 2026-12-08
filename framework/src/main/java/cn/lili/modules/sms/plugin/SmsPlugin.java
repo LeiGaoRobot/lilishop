@@ -1,110 +1,35 @@
 package cn.lili.modules.sms.plugin;
 
-import cn.lili.modules.sms.entity.dos.SmsSign;
-import cn.lili.modules.sms.entity.dos.SmsTemplate;
 import cn.lili.modules.sms.entity.enums.SmsEnum;
-
-import java.util.List;
 import java.util.Map;
 
 /**
- * 短信插件接口
+ * 短信发送插件。签名和模板在短信服务商控制台维护。
  *
  * @author Bulbasaur
  * @since 2023-02-16
  */
-public interface SmsPlugin {
-
-    /**
-     * 插件名称
-     */
+public interface SmsPlugin extends AutoCloseable {
+    /** 返回内置短信服务商枚举（第三方 SPI 插件无对应枚举时可返回 {@code null} 并覆写 {@link #pluginType()}）。 */
     SmsEnum pluginName();
 
     /**
-     * 短信发送
+     * 返回短信插件唯一策略标识（例如 ALI、TENCENT、HUAWEI、TWILIO）。
      *
-     * @param mobile       接收手机号
-     * @param param        参数
-     * @param templateCode 模版code
-     * @param signName     签名名称
+     * @return 插件策略标识
      */
+    default String pluginType() {
+        SmsEnum smsEnum = pluginName();
+        return smsEnum != null ? smsEnum.name() : null;
+    }
+
+    /** 使用已配置的签名和模板发送验证码或业务通知。 */
     void sendSmsCode(String signName, String mobile, Map<String, String> param, String templateCode);
 
     /**
-     * 短信批量发送
-     *
-     * @param mobile       接收手机号
-     * @param signName     签名
-     * @param templateCode 模版code
+     * 释放短信客户端连接资源（配置变更淘汰旧实例或容器停机时调用）。
      */
-    void sendBatchSms(String signName, List<String> mobile, String templateCode);
-
-
-    /**
-     * 申请短信签名
-     *
-     * @param smsSign 短信签名
-     * @throws Exception 阿里短信签名错误
-     */
-    void addSmsSign(SmsSign smsSign) throws Exception;
-
-
-    /**
-     * 删除短信签名
-     *
-     * @param signName 签名名称
-     * @throws Exception 阿里短信签名错误
-     */
-    void deleteSmsSign(String signName) throws Exception;
-
-    /**
-     * 查询短信签名申请状态
-     *
-     * @param signName 签名名称
-     * @return 短信签名申请状态
-     * @throws Exception 阿里短信签名错误
-     */
-    Map<String, Object> querySmsSign(String signName) throws Exception;
-
-    /**
-     * 修改未审核通过的短信签名，并重新提交审核。
-     *
-     * @param smsSign 短信签名
-     * @throws Exception 阿里短信签名错误
-     */
-    void modifySmsSign(SmsSign smsSign) throws Exception;
-
-    /**
-     * 修改未审核通过的短信模板，并重新提交审核。
-     *
-     * @param smsTemplate 短信模板
-     * @throws Exception 阿里短信签名错误
-     */
-    void modifySmsTemplate(SmsTemplate smsTemplate) throws Exception;
-
-    /**
-     * 查看短信模板
-     *
-     * @param templateCode 短信模板CODE
-     * @return 短信模板
-     * @throws Exception 阿里短信签名错误
-     */
-    Map<String, Object> querySmsTemplate(String templateCode) throws Exception;
-
-    /**
-     * 申请短信模板
-     *
-     * @param smsTemplate 短信模板
-     * @return 短信模板
-     * @throws Exception 阿里短信签名错误
-     */
-    String addSmsTemplate(SmsTemplate smsTemplate) throws Exception;
-
-    /**
-     * 删除短信模板
-     *
-     * @param templateCode 短信模板CODE
-     * @throws Exception 阿里短信签名错误
-     */
-    void deleteSmsTemplate(String templateCode) throws Exception;
+    @Override
+    default void close() {
+    }
 }

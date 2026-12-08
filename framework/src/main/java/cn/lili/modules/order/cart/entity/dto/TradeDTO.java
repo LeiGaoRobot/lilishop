@@ -1,8 +1,8 @@
 package cn.lili.modules.order.cart.entity.dto;
 
+import cn.lili.modules.appointment.entity.dto.AppointmentCheckoutDTO;
 import cn.lili.modules.member.entity.dos.MemberAddress;
 import cn.lili.modules.order.cart.entity.enums.CartTypeEnum;
-import cn.lili.modules.order.cart.entity.enums.SuperpositionPromotionEnum;
 import cn.lili.modules.order.cart.entity.vo.CartSkuVO;
 import cn.lili.modules.order.cart.entity.vo.CartVO;
 import cn.lili.modules.order.cart.entity.vo.PriceDetailVO;
@@ -10,12 +10,16 @@ import cn.lili.modules.order.order.entity.dto.PriceDetailDTO;
 import cn.lili.modules.order.order.entity.vo.OrderVO;
 import cn.lili.modules.order.order.entity.vo.ReceiptVO;
 import cn.lili.modules.promotion.entity.dos.MemberCoupon;
+import cn.lili.modules.promotion.entity.vos.GiftCardCashMemberCardVO;
+import cn.lili.modules.promotion.entity.vos.GiftCardCashDeductPreviewVO;
 import cn.lili.modules.promotion.entity.vos.MemberCouponVO;
 import cn.lili.modules.store.entity.dos.StoreAddress;
-import io.swagger.annotations.ApiModelProperty;
+import com.alibaba.fastjson2.annotation.JSONField;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,109 +37,96 @@ public class TradeDTO implements Serializable {
 
     private static final long serialVersionUID = -3137165707807057810L;
 
-    @ApiModelProperty(value = "sn")
+    @Schema(description = "sn")
     private String sn;
 
-    @ApiModelProperty(value = "是否为其他订单下的订单，如果是则为依赖订单的sn，否则为空")
+    @Schema(description = "是否为其他订单下的订单，如果是则为依赖订单的sn，否则为空")
     private String parentOrderSn;
 
-    @ApiModelProperty(value = "购物车列表")
+    @Schema(description = "购物车列表")
     private List<CartVO> cartList;
 
-    @ApiModelProperty(value = "整笔交易中所有的规格商品")
+    @Schema(description = "整笔交易中所有的规格商品")
     private List<CartSkuVO> skuList;
 
-    @ApiModelProperty(value = "购物车车计算后的总价")
+    @Schema(description = "购物车车计算后的总价")
     private PriceDetailVO priceDetailVO;
 
-    @ApiModelProperty(value = "购物车车计算后的总价")
+    @Schema(description = "购物车车计算后的总价")
     private PriceDetailDTO priceDetailDTO;
 
-    @ApiModelProperty(value = "发票信息")
+    @Schema(description = "发票信息")
     private ReceiptVO receiptVO;
 
-    @ApiModelProperty(value = "是否需要发票")
+    @Schema(description = "是否需要发票")
     private Boolean needReceipt;
 
+    @Schema(description = "预约结算信息（时段 + 补充信息答案），创单时写入订单扩展")
+    private AppointmentCheckoutDTO appointmentCheckout;
 
-    @ApiModelProperty(value = "不支持配送方式")
+
+    @Schema(description = "不支持配送方式")
     private List<CartSkuVO> notSupportFreight;
 
-    /**
-     * 购物车类型
-     */
+    @Schema(description = "购物车类型")
     private CartTypeEnum cartTypeEnum;
-    /**
-     * 店铺备注
-     */
+
+    @Schema(description = "店铺备注")
     private List<StoreRemarkDTO> storeRemark;
 
-    /**
-     * sku促销连线 包含满优惠
-     * <p>
-     * KEY值为 sku_id+"_"+SuperpositionPromotionEnum
-     * VALUE值为 对应的活动ID
-     *
-     * @see SuperpositionPromotionEnum
-     */
+    @Schema(description = "SKU 叠加促销关联（包含满优惠）：键为 sku_id + 下划线 + SuperpositionPromotionEnum 枚举值，值为活动 ID")
     private Map<String, String> skuPromotionDetail;
 
-    /**
-     * 使用平台优惠券，一笔订单只能使用一个平台优惠券
-     */
+    @Schema(description = "使用平台优惠券，一笔订单只能使用一个平台优惠券")
     private MemberCouponDTO platformCoupon;
 
-    /**
-     * key 为商家id
-     * value 为商家优惠券
-     * 店铺优惠券
-     */
+    @Schema(description = "店铺优惠券，键为店铺 ID，值为对应店铺的会员优惠券")
     private Map<String, MemberCouponDTO> storeCoupons;
 
-    /**
-     * 可用优惠券列表
-     */
+    @Schema(description = "可用优惠券列表")
     private List<MemberCoupon> canUseCoupons;
 
-    /**
-     * 无法使用优惠券无法使用的原因
-     */
+    @Schema(description = "可用礼品卡列表")
+    private List<GiftCardCashMemberCardVO> canUseGiftCards;
+
+    @Schema(description = "不可用优惠券列表及不可用原因")
     private List<MemberCouponVO> cantUseCoupons;
 
-    /**
-     * 收货地址
-     */
+    @Schema(description = "收货地址")
     private MemberAddress memberAddress;
 
-    /**
-     * 自提地址
-     */
+    @Schema(description = "自提地址")
     private StoreAddress storeAddress;
 
-    /**
-     * 客户端类型
-     */
+    @Schema(description = "客户端类型")
     private String clientType;
 
-    /**
-     * 买家名称
-     */
+    @Schema(description = "买家名称")
     private String memberName;
 
-    /**
-     * 买家id
-     */
+    @Schema(description = "买家id")
     private String memberId;
 
-    /**
-     * 分销商id
-     */
+    @Schema(description = "分销员id")
     private String distributionId;
 
-    /**
-     * 订单vo
-     */
+    @Schema(description = "订单vo")
     private List<OrderVO> orderVO;
+
+    @Schema(description = "提货卡凭证 ID，关联 li_gift_card_cash_credential；仅专用兑换服务写入")
+    private String pickupCardId;
+
+    @Schema(description = "礼品卡抵扣总金额")
+    private BigDecimal giftCardDeductTotal;
+
+    @Schema(description = "现金实付总金额（订单差额）")
+    private BigDecimal cashPayTotal;
+
+    @Schema(description = "礼品卡抵扣明细")
+    private List<GiftCardCashDeductPreviewVO.DeductItem> giftCardDeductItems;
+
+    @Schema(description = "已选礼品卡ID列表")
+    private List<String> selectedGiftCardIds;
 
     public TradeDTO(CartTypeEnum cartTypeEnum) {
         this.cartTypeEnum = cartTypeEnum;
@@ -147,7 +138,12 @@ public class TradeDTO implements Serializable {
         this.priceDetailDTO = new PriceDetailDTO();
         this.cantUseCoupons = new ArrayList<>();
         this.canUseCoupons = new ArrayList<>();
+        this.canUseGiftCards = new ArrayList<>();
         this.needReceipt = false;
+        this.giftCardDeductTotal = BigDecimal.ZERO;
+        this.cashPayTotal = BigDecimal.ZERO;
+        this.giftCardDeductItems = new ArrayList<>();
+        this.selectedGiftCardIds = new ArrayList<>();
     }
 
     public TradeDTO() {
@@ -159,6 +155,7 @@ public class TradeDTO implements Serializable {
      *
      * @return
      */
+    @JSONField(serialize = false)
     public List<CartSkuVO> getCheckedSkuList() {
         if (skuList != null && !skuList.isEmpty()) {
             return skuList.stream().filter(CartSkuVO::getChecked).collect(Collectors.toList());

@@ -10,7 +10,6 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.toolkit.Constants;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -38,42 +37,17 @@ public interface StoreFlowMapper extends BaseMapper<StoreFlow> {
     @Select("SELECT * FROM li_store_flow ${ew.customSqlSegment}")
     List<StoreFlowRefundDownloadVO> getStoreFlowRefundDownloadVO(@Param(Constants.WRAPPER) Wrapper<StoreFlow> queryWrapper);
 
-    @Update("UPDATE li_store_flow "+
-            "SET profit_sharing_status = 'PROCESSING', "+
-            "bill_time=NOW()  "+
-            "WHERE order_item_sn IN ( "+
-            "SELECT o.order_item_sn "+
-            "FROM ( "+
-            "SELECT lof.order_item_sn "+
-            "FROM li_store_flow lof "+
-            "LEFT JOIN ( "+
-            "SELECT order_sn "+
-            "FROM li_order_item "+
-            "WHERE after_sale_status <> 'EXPIRED' "+
-            "GROUP BY order_sn "+
-            ") oi ON lof.order_sn = oi.order_sn "+
-            "WHERE lof.profit_sharing_status = 'WAIT_COMPLETE' "+
-            "AND oi.order_sn IS NULL "+
-            ") o "+
-            ")")
-    void updateProfitSharingStatus();
-
-    @Select("SELECT * FROM li_store_flow "+
-            "WHERE order_item_sn IN ( "+
-            "SELECT o.order_item_sn "+
-            "FROM ( "+
-            "SELECT lof.order_item_sn "+
-            "FROM li_store_flow lof "+
-            "LEFT JOIN ( "+
-            "SELECT order_sn "+
-            "FROM li_order_item "+
-            "WHERE after_sale_status <> 'EXPIRED' "+
-            "GROUP BY order_sn "+
-            ") oi ON lof.order_sn = oi.order_sn "+
-            "WHERE lof.profit_sharing_status = 'WAIT_COMPLETE' "+
-            "AND oi.order_sn IS NULL "+
-            ") o "+
-            ")")
+    /**
+     * 获取本次待完结流水；订单须完成、所有商品项不可售后且不存在处理中售后。
+     * 仅返回 WAIT_COMPLETE，避免将同一商品项其他状态的流水重新结算。
+     * @return 符合条件的支付及退款流水，按订单号分组处理积分
+     */
+    @Select("SELECT f.* FROM li_store_flow f WHERE f.profit_sharing_status='WAIT_COMPLETE' "
+            + "AND EXISTS (SELECT 1 FROM li_order o WHERE o.sn=f.order_sn AND o.delete_flag=0 AND o.order_status='COMPLETED') "
+            + "AND EXISTS (SELECT 1 FROM li_order_item i WHERE i.order_sn=f.order_sn) "
+            + "AND NOT EXISTS (SELECT 1 FROM li_order_item i WHERE i.order_sn=f.order_sn AND (i.after_sale_status IS NULL OR i.after_sale_status<>'EXPIRED')) "
+            + "AND NOT EXISTS (SELECT 1 FROM li_after_sale a WHERE a.order_sn=f.order_sn AND (a.service_status IS NULL "
+            + "OR a.service_status NOT IN ('COMPLETE','REFUSE','SELLER_TERMINATION','BUYER_CANCEL')))")
     List<StoreFlow> completeList();
 
 
@@ -95,8 +69,9 @@ public interface StoreFlowMapper extends BaseMapper<StoreFlow> {
     @Select("SELECT IFNULL(SUM( final_price ),0) AS refundPrice,IFNULL(SUM( commission_price ),0) AS refundCommissionPrice" +
             ",IFNULL(SUM( distribution_rebate ),0) AS distributionRefundCommission" +
             ",IFNULL(SUM( site_coupon_commission ),0) AS siteCouponRefundCommission" +
-            ",IFNULL(SUM( point_settlement_price ),0) AS pointSettlementPrice " +
-            ",IFNULL(SUM( kanjia_settlement_price ),0) AS kanjiaSettlementPrice " +
+            ",IFNULL(SUM( gift_card_subsidy_price ),0) AS giftCardRefundSubsidy" +
+            ",IFNULL(SUM(CASE WHEN activity_settlement_type='POINTS' THEN activity_settlement_price ELSE 0 END),0) AS pointRefundSettlementPrice " +
+            ",IFNULL(SUM(CASE WHEN activity_settlement_type='KANJIA' THEN activity_settlement_price ELSE 0 END),0) AS kanjiaRefundSettlementPrice " +
             ",IFNULL(SUM( bill_price ),0) AS billPrice " +
             "FROM li_store_flow ${ew.customSqlSegment}")
     Bill getRefundBill(@Param(Constants.WRAPPER) QueryWrapper<Bill> queryWrapper);
@@ -109,11 +84,13 @@ public interface StoreFlowMapper extends BaseMapper<StoreFlow> {
      * @return 结算单
      */
     @Select("SELECT IFNULL(SUM( final_price ),0) AS orderPrice" +
+            ",IFNULL(SUM(CASE WHEN activity_settlement_type='LOTTERY' THEN activity_settlement_price ELSE 0 END),0) AS lotterySettlementPrice" +
             ",IFNULL(SUM( commission_price ),0) AS commissionPrice" +
             ",IFNULL(SUM( distribution_rebate ),0) AS distributionCommission" +
             ",IFNULL(SUM( site_coupon_commission ),0) AS siteCouponCommission" +
-            ",IFNULL(SUM( point_settlement_price ),0) AS pointSettlementPrice " +
-            ",IFNULL(SUM( kanjia_settlement_price ),0) AS kanjiaSettlementPrice " +
+            ",IFNULL(SUM( gift_card_subsidy_price ),0) AS giftCardSubsidy" +
+            ",IFNULL(SUM(CASE WHEN activity_settlement_type='POINTS' THEN activity_settlement_price ELSE 0 END),0) AS pointSettlementPrice " +
+            ",IFNULL(SUM(CASE WHEN activity_settlement_type='KANJIA' THEN activity_settlement_price ELSE 0 END),0) AS kanjiaSettlementPrice " +
             ",IFNULL(SUM( bill_price ),0) AS billPrice " +
             "FROM li_store_flow ${ew.customSqlSegment}")
     Bill getOrderBill(@Param(Constants.WRAPPER) QueryWrapper<Bill> queryWrapper);

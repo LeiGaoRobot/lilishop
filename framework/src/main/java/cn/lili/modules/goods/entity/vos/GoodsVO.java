@@ -1,13 +1,14 @@
 package cn.lili.modules.goods.entity.vos;
 
 import cn.lili.modules.goods.entity.dos.Goods;
-import cn.lili.modules.goods.entity.dos.Wholesale;
 import cn.lili.modules.goods.entity.dto.GoodsParamsDTO;
-import io.swagger.annotations.ApiModelProperty;
+import cn.lili.modules.goods.entity.dto.GoodsParamsItemDTO;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 商品VO
@@ -21,18 +22,21 @@ public class GoodsVO extends Goods {
 
     private static final long serialVersionUID = 6377623919990713567L;
 
-    @ApiModelProperty(value = "分类名称")
+    @Schema(description = "分类名称")
     private List<String> categoryName;
 
-    @ApiModelProperty(value = "商品参数")
-    private List<GoodsParamsDTO> goodsParamsDTOList;
+    @Schema(description = "商品参数")
+    private List<GoodsParamsItemDTO> goodsParamsDTOList;
 
-    @ApiModelProperty(value = "商品图片")
+    @Schema(description = "商品图片")
     private List<String> goodsGalleryList;
 
-    @ApiModelProperty(value = "sku列表")
+    @Schema(description = "sku列表")
     private List<GoodsSkuVO> skuList;
 
-    @ApiModelProperty(value = "批发商品消费规则列表")
-    private List<Wholesale> wholesaleList;
+    @Schema(description = "预约商品设置（编辑回显）")
+    private Map<String, Object> appointmentSettings;
+
+    @Schema(description = "预约时段模板（编辑回显）")
+    private Map<String, Object> appointmentSlotTemplate;
 }

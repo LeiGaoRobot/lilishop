@@ -11,7 +11,7 @@ import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
 import cn.lili.common.vo.PageVO;
 import cn.lili.modules.goods.entity.dos.GoodsSku;
-import cn.lili.modules.goods.service.GoodsSkuService;
+import cn.lili.modules.goods.support.GoodsSkuReadSupport;
 import cn.lili.modules.promotion.entity.dos.BasePromotions;
 import cn.lili.modules.promotion.entity.dos.PromotionGoods;
 import cn.lili.modules.promotion.entity.dos.Seckill;
@@ -23,17 +23,18 @@ import cn.lili.modules.promotion.entity.vos.SeckillApplyVO;
 import cn.lili.modules.promotion.entity.vos.SeckillGoodsVO;
 import cn.lili.modules.promotion.entity.vos.SeckillTimelineVO;
 import cn.lili.modules.promotion.mapper.SeckillApplyMapper;
+import cn.lili.modules.promotion.service.PromotionConflictService;
 import cn.lili.modules.promotion.service.PromotionGoodsService;
 import cn.lili.modules.promotion.service.SeckillApplyService;
-import cn.lili.modules.promotion.service.SeckillService;
 import cn.lili.modules.promotion.tools.PromotionTools;
+import cn.lili.modules.promotion.support.SeckillApplySalesSupport;
+import cn.lili.modules.promotion.support.SeckillMetadataSupport;
 import cn.lili.mybatis.util.PageUtil;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,34 +44,41 @@ import java.util.stream.Collectors;
 
 /**
  * 秒杀申请业务层实现
+ * 活动读取、商品数量和范围同步由基础维护组件提供，不反向调用秒杀活动服务。
  *
  * @author Chopper
  * @since 2020/8/21
  */
 @Service
 @Slf4j
-public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, SeckillApply> implements SeckillApplyService {
+@RequiredArgsConstructor
+public class SeckillApplyServiceImpl implements SeckillApplyService {
 
-    /**
-     * 缓存
-     */
-    @Autowired
-    private Cache<Object> cache;
-    /**
-     * 规格商品
-     */
-    @Autowired
-    private GoodsSkuService goodsSkuService;
-    /**
-     * 促销商品
-     */
-    @Autowired
-    private PromotionGoodsService promotionGoodsService;
-    /**
-     * 秒杀
-     */
-    @Autowired
-    private SeckillService seckillService;
+    /** 秒杀申请持久层 */
+    private final SeckillApplyMapper seckillApplyMapper;
+
+    /** 缓存服务 */
+    private final Cache<Object> cache;
+
+    /** 商品规格只读支撑组件 */
+    private final GoodsSkuReadSupport skuReads;
+
+    /** 秒杀申请销量回写支撑组件 */
+    private final SeckillApplySalesSupport seckillApplySales;
+
+    /** 促销商品服务 */
+    private final PromotionGoodsService promotionGoodsService;
+
+    /** 促销冲突校验服务 */
+    private final PromotionConflictService promotionConflictService;
+
+    /** 秒杀活动元数据支撑组件 */
+    private final SeckillMetadataSupport seckillMetadata;
+
+    @Override
+    public SeckillApply getById(String id) {
+        return seckillApplyMapper.selectById(id);
+    }
 
     @Override
     public List<SeckillTimelineVO> getSeckillTimeline() {
@@ -102,7 +110,7 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
 
     @Override
     public IPage<SeckillApply> getSeckillApplyPage(SeckillSearchParams queryParam, PageVO pageVo) {
-        IPage<SeckillApply> seckillApplyPage = this.page(PageUtil.initPage(pageVo), queryParam.queryWrapper());
+        IPage<SeckillApply> seckillApplyPage = seckillApplyMapper.selectPage(PageUtil.initPage(pageVo), queryParam.queryWrapper());
         if (seckillApplyPage != null && !seckillApplyPage.getRecords().isEmpty()) {
 
             //获取skuId
@@ -120,43 +128,27 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
         return seckillApplyPage;
     }
 
-    /**
-     * 分页查询限时请购申请列表
-     *
-     * @param queryParam 秒杀活动申请查询参数
-     * @return 限时请购申请列表
-     */
     @Override
     public List<SeckillApply> getSeckillApplyList(SeckillSearchParams queryParam) {
-        return this.list(queryParam.queryWrapper());
+        return seckillApplyMapper.selectList(queryParam.queryWrapper());
     }
 
-    /**
-     * 查询限时请购申请列表总数
-     *
-     * @param queryParam 查询条件
-     * @return 限时请购申请列表总数
-     */
     @Override
     public long getSeckillApplyCount(SeckillSearchParams queryParam) {
-        return this.count(queryParam.queryWrapper());
+        Long total = seckillApplyMapper.selectCount(queryParam.queryWrapper());
+        return total == null ? 0L : total;
     }
 
-    /**
-     * 查询限时请购申请
-     *
-     * @param queryParam 秒杀活动申请查询参数
-     * @return 限时请购申请
-     */
     @Override
     public SeckillApply getSeckillApply(SeckillSearchParams queryParam) {
-        return this.getOne(queryParam.queryWrapper(), false);
+        List<SeckillApply> list = seckillApplyMapper.selectList(queryParam.queryWrapper());
+        return list == null || list.isEmpty() ? null : list.get(0);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void addSeckillApply(String seckillId, String storeId, List<SeckillApplyVO> seckillApplyList) {
-        Seckill seckill = this.seckillService.getById(seckillId);
+        Seckill seckill = seckillMetadata.getById(seckillId);
         if (seckill == null) {
             throw new ServiceException(ResultCode.SECKILL_NOT_EXIST_ERROR);
         }
@@ -165,13 +157,13 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
         }
         //检查秒杀活动申请是否合法
         checkSeckillApplyList(seckill.getHours(), seckillApplyList);
-        //获取已参与活动的秒杀活动活动申请列表
+        //获取已参与活动的秒杀活动申请列表
         List<String> skuIds = seckillApplyList.stream().map(SeckillApply::getSkuId).collect(Collectors.toList());
         List<SeckillApply> originList = new ArrayList<>();
         List<PromotionGoods> promotionGoodsList = new ArrayList<>();
         for (SeckillApplyVO seckillApply : seckillApplyList) {
             //获取参与活动的商品信息
-            GoodsSku goodsSku = goodsSkuService.getCanPromotionGoodsSkuByIdFromCache(seckillApply.getSkuId());
+            GoodsSku goodsSku = skuReads.getGoodsSkuByIdFromCache(seckillApply.getSkuId());
             if (!goodsSku.getStoreId().equals(storeId)) {
                 continue;
             }
@@ -189,8 +181,10 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
             promotionGoodsList.add(promotionGoods);
         }
         boolean result = true;
-        this.remove(new LambdaQueryWrapper<SeckillApply>().eq(SeckillApply::getSeckillId, seckillId).in(SeckillApply::getSkuId, skuIds));
-        this.saveBatch(originList);
+        seckillApplyMapper.delete(new LambdaQueryWrapper<SeckillApply>().eq(SeckillApply::getSeckillId, seckillId).in(SeckillApply::getSkuId, skuIds));
+        for (SeckillApply item : originList) {
+            seckillApplyMapper.insert(item);
+        }
         //保存促销活动商品信息
         if (!promotionGoodsList.isEmpty()) {
             PromotionGoodsSearchParams searchParams = new PromotionGoodsSearchParams();
@@ -204,10 +198,10 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
             result = promotionGoodsService.saveBatch(promotionGoodsList);
         }
         //设置秒杀活动的商品数量、店铺数量
-        seckillService.updateSeckillGoodsNum(seckillId);
+        seckillMetadata.updateSeckillGoodsNum(seckillId);
         cache.vagueDel(CachePrefix.STORE_ID_SECKILL);
         if (result) {
-            this.seckillService.updateEsGoodsSeckill(seckill, originList);
+            seckillMetadata.syncSeckillScope(seckill, originList);
         }
     }
 
@@ -215,13 +209,13 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
     /**
      * 批量删除秒杀活动申请
      *
-     * @param seckillId 秒杀活动活动id
+     * @param seckillId 秒杀活动id
      * @param id        id
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void removeSeckillApply(String seckillId, String id) {
-        Seckill seckill = this.seckillService.getById(seckillId);
+        Seckill seckill = seckillMetadata.getById(seckillId);
         if (seckill == null) {
             throw new ServiceException(ResultCode.SECKILL_NOT_EXIST_ERROR);
         }
@@ -232,28 +226,25 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
 
 
         //清除秒杀活动中的商品
-        this.remove(new LambdaQueryWrapper<SeckillApply>()
+        seckillApplyMapper.delete(new LambdaQueryWrapper<SeckillApply>()
                 .eq(SeckillApply::getSeckillId, seckillId)
                 .in(SeckillApply::getId, id));
 
-        this.seckillService.deleteEsGoodsSeckill(seckill, Collections.singletonList(seckillApply.getSkuId()));
+        // 搜索实时组装促销信息，无需额外移除外部索引中的秒杀SKU。
         //删除促销商品
         this.promotionGoodsService.deletePromotionGoods(seckillId, Collections.singletonList(seckillApply.getSkuId()));
     }
 
     /**
-     * 更新秒杀商品出售数量
+     * 按活动和SKU覆盖秒杀申请的累计销量，沿用调用方事务，不做增量累加。
      *
      * @param seckillId 秒杀活动id
      * @param skuId     商品skuId
-     * @param saleNum   库存
+     * @param saleNum   当前累计销量，单位件
      */
     @Override
     public void updateSeckillApplySaleNum(String seckillId, String skuId, Integer saleNum) {
-        LambdaUpdateWrapper<SeckillApply> updateWrapper = new LambdaUpdateWrapper<>();
-        updateWrapper.eq(SeckillApply::getSeckillId, seckillId).eq(SeckillApply::getSkuId, skuId);
-        updateWrapper.set(SeckillApply::getSalesNum, saleNum);
-        this.update(updateWrapper);
+        seckillApplySales.updateSaleNum(seckillId, skuId, saleNum);
     }
 
     /**
@@ -270,11 +261,11 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
         LambdaQueryWrapper<SeckillApply> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(SeckillApply::getSeckillId, seckill.getId());
 
-        List<SeckillApply> list = this.list(queryWrapper).stream().filter(i -> i.getTimeLine() != null && seckill.getHours().contains(i.getTimeLine().toString())).collect(Collectors.toList());
+        List<SeckillApply> list = seckillApplyMapper.selectList(queryWrapper).stream().filter(i -> i.getTimeLine() != null && seckill.getHours().contains(i.getTimeLine().toString())).collect(Collectors.toList());
 
         for (SeckillApply seckillApply : list) {
             //获取参与活动的商品信息
-            GoodsSku goodsSku = goodsSkuService.getCanPromotionGoodsSkuByIdFromCache(seckillApply.getSkuId());
+            GoodsSku goodsSku = skuReads.getGoodsSkuByIdFromCache(seckillApply.getSkuId());
             //获取促销商品
             PromotionGoods promotionGoods = this.setSeckillGoods(goodsSku, seckillApply, seckill);
             promotionGoodsList.add(promotionGoods);
@@ -288,15 +279,15 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
             //初始化促销商品
             List<PromotionGoods> promotionGoods = PromotionTools.promotionGoodsInit(promotionGoodsList, seckill, PromotionTypeEnum.SECKILL);
             result = promotionGoodsService.saveBatch(promotionGoods);
-            this.seckillService.updateEsGoodsSeckill(seckill, list);
+            seckillMetadata.syncSeckillScope(seckill, list);
 
             LambdaQueryWrapper<SeckillApply> deleteWrapper = new LambdaQueryWrapper<>();
             deleteWrapper.eq(SeckillApply::getSeckillId, seckill.getId());
             deleteWrapper.notIn(SeckillApply::getSkuId, promotionGoodsList.stream().map(PromotionGoods::getSkuId).collect(Collectors.toList()));
-            this.remove(deleteWrapper);
+            seckillApplyMapper.delete(deleteWrapper);
         }
 
-        seckillService.updateSeckillGoodsNum(seckill.getId());
+        seckillMetadata.updateSeckillGoodsNum(seckill.getId());
 
         return result;
     }
@@ -310,7 +301,8 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
     private void checkSeckillApplyList(String hours, List<SeckillApplyVO> seckillApplyList) {
         List<String> existSku = new ArrayList<>();
         for (SeckillApplyVO seckillApply : seckillApplyList) {
-            if (seckillApply.getPrice() > seckillApply.getOriginalPrice()) {
+            if (seckillApply.getPrice() != null && seckillApply.getOriginalPrice() != null
+                    && seckillApply.getPrice().compareTo(seckillApply.getOriginalPrice()) > 0) {
                 throw new ServiceException(ResultCode.SECKILL_PRICE_ERROR);
             }
             //检查秒杀活动申请的时刻，是否存在在秒杀活动的时间段内
@@ -337,11 +329,11 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
     private List<SeckillTimelineVO> getSeckillTimelineInfo() {
         List<SeckillTimelineVO> timelineList = new ArrayList<>();
         LambdaQueryWrapper<Seckill> queryWrapper = new LambdaQueryWrapper<>();
-        //查询当天时间段内的秒杀活动活动
+        //查询当天时间段内的秒杀活动
         Date now = new Date();
         queryWrapper.between(BasePromotions::getStartTime, DateUtil.beginOfDay(now), DateUtil.endOfDay(now));
         queryWrapper.ge(BasePromotions::getEndTime, DateUtil.endOfDay(now));
-        List<Seckill> seckillList = this.seckillService.list(queryWrapper);
+        List<Seckill> seckillList = seckillMetadata.list(queryWrapper);
         for (Seckill seckill : seckillList) {
             //读取系统时间的时刻
             Calendar c = Calendar.getInstance();
@@ -382,11 +374,11 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
      */
     private List<SeckillGoodsVO> wrapperSeckillGoods(Integer startTimeline, String seckillId) {
         List<SeckillGoodsVO> seckillGoodsVoS = new ArrayList<>();
-        List<SeckillApply> seckillApplyList = this.list(new LambdaQueryWrapper<SeckillApply>().eq(SeckillApply::getSeckillId, seckillId));
+        List<SeckillApply> seckillApplyList = seckillApplyMapper.selectList(new LambdaQueryWrapper<SeckillApply>().eq(SeckillApply::getSeckillId, seckillId));
         if (!seckillApplyList.isEmpty()) {
             List<SeckillApply> collect = seckillApplyList.stream().filter(i -> i.getTimeLine().equals(startTimeline) && i.getPromotionApplyStatus().equals(PromotionsApplyStatusEnum.PASS.name())).collect(Collectors.toList());
             for (SeckillApply seckillApply : collect) {
-                GoodsSku goodsSku = goodsSkuService.getCanPromotionGoodsSkuByIdFromCache(seckillApply.getSkuId());
+                GoodsSku goodsSku = skuReads.getGoodsSkuByIdFromCache(seckillApply.getSkuId());
                 if (goodsSku != null) {
                     SeckillGoodsVO goodsVO = new SeckillGoodsVO();
                     BeanUtil.copyProperties(seckillApply, goodsVO);
@@ -413,13 +405,11 @@ public class SeckillApplyServiceImpl extends ServiceImpl<SeckillApplyMapper, Sec
         if (goodsSku.getQuantity() < seckillApply.getQuantity()) {
             throw new ServiceException(seckillApply.getGoodsName() + ",此商品库存不足");
         }
-        //查询是否在同一时间段参与了拼团活动
-        if (promotionGoodsService.findInnerOverlapPromotionGoods(PromotionTypeEnum.PINTUAN.name(), goodsSku.getId(), startTime, seckill.getEndTime(), seckill.getId()) > 0) {
-            throw new ServiceException("商品[" + goodsSku.getGoodsName() + "]已经在重叠的时间段参加了拼团活动，不能参加秒杀活动");
-        }
-        //查询是否在同一时间段参与了秒杀活动活动
+        promotionConflictService.checkSkuExclusiveConflict(PromotionTypeEnum.SECKILL, goodsSku.getId(),
+                startTime, seckill.getEndTime(), seckill.getId(), goodsSku.getGoodsName());
+        //查询是否在同一时间段参与了秒杀活动
         if (promotionGoodsService.findInnerOverlapPromotionGoods(PromotionTypeEnum.SECKILL.name(), goodsSku.getId(), startTime, seckill.getEndTime(), seckill.getId()) > 0) {
-            throw new ServiceException("商品[" + goodsSku.getGoodsName() + "]已经在重叠的时间段参加了秒杀活动，不能参加秒杀活动活动");
+            throw new ServiceException("商品[" + goodsSku.getGoodsName() + "]已经在重叠的时间段参加了秒杀活动，不能参加秒杀活动");
         }
     }
 

@@ -1,120 +1,99 @@
 package cn.lili.modules.permission.serviceimpl;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import cn.hutool.core.util.IdUtil;
 import cn.lili.common.vo.PageVO;
 import cn.lili.common.vo.SearchVO;
+import cn.lili.modules.permission.entity.dos.SystemLog;
 import cn.lili.modules.permission.entity.vo.SystemLogVO;
-import cn.lili.modules.permission.repository.SystemLogRepository;
+import cn.lili.modules.permission.mapper.SystemLogMapper;
 import cn.lili.modules.permission.service.SystemLogService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import org.elasticsearch.common.unit.Fuzziness;
-import org.elasticsearch.index.query.BoolQueryBuilder;
-import org.elasticsearch.index.query.MultiMatchQueryBuilder;
-import org.elasticsearch.index.query.QueryBuilders;
-import org.elasticsearch.search.sort.SortBuilders;
-import org.elasticsearch.search.sort.SortOrder;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
-import org.springframework.data.elasticsearch.core.SearchHit;
-import org.springframework.data.elasticsearch.core.SearchHits;
-import org.springframework.data.elasticsearch.core.query.NativeSearchQueryBuilder;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
- * 系统日志
- *
- * @author Chopper
- * @since 2020/11/17 3:45 下午
+ * 系统日志业务层实现（MySQL）
  */
 @Service
+@RequiredArgsConstructor
 public class SystemLogServiceImpl implements SystemLogService {
 
-    @Autowired
-    private SystemLogRepository systemLogRepository;
-
-    /**
-     * ES
-     */
-    @Autowired
-    private ElasticsearchOperations restTemplate;
+    /** 系统日志数据访问层 */
+    private final SystemLogMapper systemLogMapper;
 
     @Override
     public void saveLog(SystemLogVO systemLogVO) {
-        systemLogRepository.save(systemLogVO);
+        if (systemLogVO == null) {
+            return;
+        }
+        SystemLog entity = systemLogVO.toEntity();
+        if (CharSequenceUtil.isEmpty(entity.getId())) {
+            entity.setId(IdUtil.getSnowflakeNextIdStr());
+        }
+        if (entity.getCreateTime() == null) {
+            entity.setCreateTime(System.currentTimeMillis());
+        }
+        systemLogMapper.insert(entity);
     }
 
     @Override
     public void deleteLog(List<String> id) {
-        for (String s : id) {
-            systemLogRepository.deleteById(s);
+        if (id == null || id.isEmpty()) {
+            return;
         }
+        systemLogMapper.deleteByIds(id);
     }
 
     @Override
     public void flushAll() {
-        systemLogRepository.deleteAll();
+        systemLogMapper.delete(Wrappers.emptyWrapper());
     }
 
     @Override
     public IPage<SystemLogVO> queryLog(String storeId, String operatorName, String key, SearchVO searchVo, PageVO pageVO) {
         pageVO.setNotConvert(true);
-        IPage<SystemLogVO> iPage = new Page<>();
-        NativeSearchQueryBuilder nativeSearchQueryBuilder = new NativeSearchQueryBuilder();
-        if (pageVO.getPageNumber() != null && pageVO.getPageSize() != null) {
-            int pageNumber = pageVO.getPageNumber() - 1;
-            if (pageNumber < 0) {
-                pageNumber = 0;
-            }
-            Pageable pageable = PageRequest.of(pageNumber, pageVO.getPageSize());
-            //分页
-            nativeSearchQueryBuilder.withPageable(pageable);
-            iPage.setCurrent(pageVO.getPageNumber());
-            iPage.setSize(pageVO.getPageSize());
-        }
-
+        LambdaQueryWrapper<SystemLog> wrapper = Wrappers.lambdaQuery();
         if (CharSequenceUtil.isNotEmpty(storeId)) {
-            nativeSearchQueryBuilder.withFilter(QueryBuilders.matchQuery("storeId", storeId));
+            wrapper.eq(SystemLog::getStoreId, Long.parseLong(storeId));
         }
-
         if (CharSequenceUtil.isNotEmpty(operatorName)) {
-            nativeSearchQueryBuilder.withQuery(QueryBuilders.matchQuery("username", operatorName));
+            wrapper.like(SystemLog::getUsername, operatorName);
         }
-
         if (CharSequenceUtil.isNotEmpty(key)) {
-            MultiMatchQueryBuilder multiMatchQueryBuilder = QueryBuilders.multiMatchQuery(key, "requestUrl", "requestParam", "responseBody", "name");
-            multiMatchQueryBuilder.fuzziness(Fuzziness.AUTO);
-            nativeSearchQueryBuilder.withFilter(multiMatchQueryBuilder);
+            wrapper.and(w -> w.like(SystemLog::getRequestUrl, key)
+                    .or().like(SystemLog::getRequestParam, key)
+                    .or().like(SystemLog::getResponseBody, key)
+                    .or().like(SystemLog::getName, key)
+                    .or().like(SystemLog::getCustomerLog, key)
+                    .or().like(SystemLog::getIpInfo, key));
         }
-        //时间有效性判定
-        if (searchVo.getConvertStartDate() != null && searchVo.getConvertEndDate() != null) {
-            BoolQueryBuilder filterBuilder = new BoolQueryBuilder();
-            //大于方法
-            filterBuilder.filter(
-                    QueryBuilders.rangeQuery("createTime")
-                            .gte(searchVo.getConvertStartDate().getTime())
-                            .lte(searchVo.getConvertEndDate().getTime()));
-
-            nativeSearchQueryBuilder.withFilter(filterBuilder);
+        if (searchVo != null && searchVo.getConvertStartDate() != null && searchVo.getConvertEndDate() != null) {
+            wrapper.between(SystemLog::getCreateTime,
+                    searchVo.getConvertStartDate().getTime(),
+                    searchVo.getConvertEndDate().getTime());
         }
-
-        if (CharSequenceUtil.isNotEmpty(pageVO.getOrder()) && CharSequenceUtil.isNotEmpty(pageVO.getSort())) {
-            nativeSearchQueryBuilder.withSort(SortBuilders.fieldSort(pageVO.getSort()).order(SortOrder.valueOf(pageVO.getOrder().toUpperCase())));
+        if (CharSequenceUtil.isNotEmpty(pageVO.getSort()) && CharSequenceUtil.isNotEmpty(pageVO.getOrder())) {
+            boolean asc = "asc".equalsIgnoreCase(pageVO.getOrder());
+            switch (pageVO.getSort()) {
+                case "createTime" -> wrapper.orderBy(true, asc, SystemLog::getCreateTime);
+                case "costTime" -> wrapper.orderBy(true, asc, SystemLog::getCostTime);
+                case "username" -> wrapper.orderBy(true, asc, SystemLog::getUsername);
+                default -> wrapper.orderByDesc(SystemLog::getCreateTime);
+            }
         } else {
-            nativeSearchQueryBuilder.withSort(SortBuilders.fieldSort("createTime").order(SortOrder.DESC));
+            wrapper.orderByDesc(SystemLog::getCreateTime);
         }
 
-        SearchHits<SystemLogVO> searchResult = restTemplate.search(nativeSearchQueryBuilder.build(), SystemLogVO.class);
-
-        iPage.setTotal(searchResult.getTotalHits());
-
-        iPage.setRecords(searchResult.getSearchHits().stream().map(SearchHit::getContent).collect(Collectors.toList()));
-        return iPage;
+        Page<SystemLog> page = new Page<>(pageVO.getPageNumber(), pageVO.getPageSize());
+        IPage<SystemLog> result = systemLogMapper.selectPage(page, wrapper);
+        Page<SystemLogVO> voPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
+        voPage.setRecords(result.getRecords().stream().map(SystemLogVO::fromEntity).toList());
+        return voPage;
     }
-
 }

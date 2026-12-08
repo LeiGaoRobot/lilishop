@@ -1,8 +1,10 @@
 package cn.lili.modules.member.service;
 
 
+import cn.lili.common.vo.PageVO;
 import cn.lili.modules.member.entity.dos.StoreRole;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import java.util.List;
 
@@ -12,7 +14,15 @@ import java.util.List;
  * @author Chopper
  * @since 2020/11/17 3:45 下午
  */
-public interface StoreRoleService extends IService<StoreRole> {
+public interface StoreRoleService {
+
+    /**
+     * 按条件查询店铺角色列表
+     *
+     * @param queryWrapper 查询条件
+     * @return 店铺角色列表
+     */
+    List<StoreRole> list(Wrapper<StoreRole> queryWrapper);
 
     /**
      * 获取默认角色
@@ -53,4 +63,13 @@ public interface StoreRoleService extends IService<StoreRole> {
      * @return
      */
     List<StoreRole> list(List<String> ids);
+
+    /**
+     * 店铺角色分页查询
+     *
+     * @param pageVO 分页参数
+     * @param storeRole 查询参数
+     * @return 分页结果
+     */
+    Page<StoreRole> getRolePage(PageVO pageVO, StoreRole storeRole);
 }

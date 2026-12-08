@@ -14,15 +14,16 @@ import cn.lili.modules.store.entity.dto.StoreDeliverGoodsAddressDTO;
 import cn.lili.modules.system.entity.dos.Logistics;
 import cn.lili.modules.system.entity.dto.LogisticsSetting;
 import cn.lili.modules.system.entity.vo.Traces;
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONObject;
+import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONObject;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import java.io.*;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
@@ -37,8 +38,8 @@ import java.util.Map;
 @Slf4j
 public class KdniaoPlugin implements LogisticsPlugin {
 
-    @Autowired
-    private LogisticsSetting logisticsSetting;
+    /** 物流插件配置 */
+    private final LogisticsSetting logisticsSetting;
 
     public KdniaoPlugin(LogisticsSetting logisticsSetting) {
         this.logisticsSetting = logisticsSetting;
@@ -69,10 +70,10 @@ public class KdniaoPlugin implements LogisticsPlugin {
             params.put("DataType", "2");
 
             String result = sendPost(reqURL, params);
-            Map map = (Map) JSON.parse(result);
+            Map map = JSON.parseObject(result, Map.class);
             return new Traces(logistics.getName(), expNo, (List<Map>) map.get("Traces"));
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("快递鸟物流轨迹查询异常", e);
         }
         return null;
     }
@@ -106,7 +107,7 @@ public class KdniaoPlugin implements LogisticsPlugin {
             String result = sendPost(reqURL, params);
             log.error(result);
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("快递鸟地图轨迹查询异常", e);
         }
         return null;
     }
@@ -214,21 +215,20 @@ public class KdniaoPlugin implements LogisticsPlugin {
                 throw new ServiceException(ResultCode.LOGISTICS_CHECK_SETTING);
             }
             //根据公司业务处理返回的信息......
-            JSONObject obj = JSONObject.parseObject(result);
+            JSONObject obj = JSON.parseObject(result);
             log.info("电子面单响应：{}", result);
             if (!"100".equals(obj.getString("ResultCode"))) {
-                //                resultMap.put("Reason",obj.getString("Reason"));
                 throw new ServiceException(obj.getString("Reason"));
-                //                return resultMap;
             }
 
-            JSONObject orderJson = JSONObject.parseObject(obj.getString("Order"));
+            JSONObject orderJson = JSON.parseObject(obj.getString("Order"));
             resultMap.put("printTemplate", obj.getString("PrintTemplate"));
+            resultMap.put("logisticCode", orderJson.getString("LogisticCode"));
             return resultMap;
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("快递鸟电子面单下单异常", e);
+            return null;
         }
-        return null;
     }
 
     @Override
@@ -272,8 +272,8 @@ public class KdniaoPlugin implements LogisticsPlugin {
     }
 
     @SuppressWarnings("unused")
-    private String urlEncoder(String str, String charset) throws UnsupportedEncodingException {
-        return URLEncoder.encode(str, charset);
+    private String urlEncoder(String str, String charset) {
+        return URLEncoder.encode(str, Charset.forName(charset));
     }
 
     /**
@@ -306,7 +306,7 @@ public class KdniaoPlugin implements LogisticsPlugin {
         BufferedReader in = null;
         StringBuilder result = new StringBuilder();
         try {
-            URL realUrl = new URL(url);
+            URL realUrl = URI.create(url).toURL();
             HttpURLConnection conn = (HttpURLConnection) realUrl.openConnection();
             //发送POST请求必须设置如下两行
             conn.setDoOutput(true);
@@ -357,7 +357,7 @@ public class KdniaoPlugin implements LogisticsPlugin {
                     in.close();
                 }
             } catch (IOException ex) {
-                ex.printStackTrace();
+                log.error("快递鸟请求关闭资源异常", ex);
             }
         }
         return result.toString();

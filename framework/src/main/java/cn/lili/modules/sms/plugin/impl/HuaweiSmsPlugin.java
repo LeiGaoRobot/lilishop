@@ -1,17 +1,16 @@
 package cn.lili.modules.sms.plugin.impl;
 
-import cn.lili.modules.sms.entity.dos.SmsSign;
-import cn.lili.modules.sms.entity.dos.SmsTemplate;
 import cn.lili.modules.sms.entity.enums.SmsEnum;
 import cn.lili.modules.sms.plugin.SmsPlugin;
 import cn.lili.modules.system.entity.dto.SmsSetting;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
 
 import javax.net.ssl.*;
 import java.io.*;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
@@ -50,57 +49,8 @@ public class HuaweiSmsPlugin implements SmsPlugin {
         try {
             this.sendSms(signName, mobile, param.values() + "", templateCode);
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("华为短信发送失败", e);
         }
-
-    }
-
-    @Override
-    public void sendBatchSms(String signName, List<String> mobile, String templateCode) {
-        try {
-            this.sendSms(signName, StringUtils.join(mobile, ","), null, templateCode);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-
-    @Override
-    public void addSmsSign(SmsSign smsSign) throws Exception {
-
-    }
-
-    @Override
-    public void deleteSmsSign(String signName) throws Exception {
-
-    }
-
-    @Override
-    public Map<String, Object> querySmsSign(String signName) throws Exception {
-        return null;
-    }
-
-    @Override
-    public void modifySmsSign(SmsSign smsSign) throws Exception {
-
-    }
-
-    @Override
-    public void modifySmsTemplate(SmsTemplate smsTemplate) throws Exception {
-
-    }
-
-    @Override
-    public Map<String, Object> querySmsTemplate(String templateCode) throws Exception {
-        return null;
-    }
-
-    @Override
-    public String addSmsTemplate(SmsTemplate smsTemplate) throws Exception {
-        return null;
-    }
-
-    @Override
-    public void deleteSmsTemplate(String templateCode) throws Exception {
 
     }
 
@@ -136,14 +86,14 @@ public class HuaweiSmsPlugin implements SmsPlugin {
         //请求Body,不携带签名名称时,signature请填null
         String body = buildRequestBody(sender, receiver, templateId, templateParas, statusCallBack, signature);
         if (null == body || body.isEmpty()) {
-            System.out.println("body is null.");
+            log.error("华为短信请求Body为空");
             return;
         }
 
         //请求Headers中的X-WSSE参数值
         String wsseHeader = buildWsseHeader(appKey, appSecret);
         if (null == wsseHeader || wsseHeader.isEmpty()) {
-            System.out.println("wsse header is null.");
+            log.error("华为短信WSSE Header为空");
             return;
         }
 
@@ -164,7 +114,7 @@ public class HuaweiSmsPlugin implements SmsPlugin {
         trustAllHttpsCertificates();
 
         try {
-            URL realUrl = new URL(url);
+            URL realUrl = URI.create(url).toURL();
             connection = (HttpsURLConnection) realUrl.openConnection();
 
             connection.setHostnameVerifier(hv);
@@ -192,16 +142,16 @@ public class HuaweiSmsPlugin implements SmsPlugin {
             } else { //400/401
                 is = connection.getErrorStream();
             }
-            in = new BufferedReader(new InputStreamReader(is, "UTF-8"));
+            in = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
             String line = "";
             while ((line = in.readLine()) != null) {
                 result.append(line);
             }
 
             // 打印响应消息实体
-            System.out.println(result.toString());
+            log.info("华为短信响应：{}", result.toString());
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("华为短信发送请求异常", e);
         } finally {
             try {
                 if (null != out) {
@@ -214,7 +164,7 @@ public class HuaweiSmsPlugin implements SmsPlugin {
                     in.close();
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                log.error("华为短信发送关闭资源异常", e);
             }
         }
     }
@@ -234,7 +184,7 @@ public class HuaweiSmsPlugin implements SmsPlugin {
                                    String statusCallBack, String signature) {
         if (null == sender || null == receiver || null == templateId || sender.isEmpty() || receiver.isEmpty()
                 || templateId.isEmpty()) {
-            System.out.println("buildRequestBody(): sender, receiver or templateId is null.");
+            log.error("华为短信构造请求Body失败：sender、receiver或templateId为空");
             return null;
         }
         Map<String, String> map = new HashMap<String, String>();
@@ -256,11 +206,7 @@ public class HuaweiSmsPlugin implements SmsPlugin {
         String temp = "";
 
         for (String s : map.keySet()) {
-            try {
-                temp = URLEncoder.encode(map.get(s), "UTF-8");
-            } catch (UnsupportedEncodingException e) {
-                e.printStackTrace();
-            }
+            temp = URLEncoder.encode(map.get(s), StandardCharsets.UTF_8);
             sb.append(s).append("=").append(temp).append("&");
         }
 
@@ -276,7 +222,7 @@ public class HuaweiSmsPlugin implements SmsPlugin {
      */
     static String buildWsseHeader(String appKey, String appSecret) {
         if (null == appKey || null == appSecret || appKey.isEmpty() || appSecret.isEmpty()) {
-            System.out.println("buildWsseHeader(): appKey or appSecret is null.");
+            log.error("华为短信构造WSSE Header失败：appKey或appSecret为空");
             return null;
         }
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'");
@@ -295,7 +241,7 @@ public class HuaweiSmsPlugin implements SmsPlugin {
             md.update((nonce + time + appSecret).getBytes());
             passwordDigest = md.digest();
         } catch (NoSuchAlgorithmException e) {
-            e.printStackTrace();
+            log.error("华为短信密码摘要生成失败", e);
         }
 
         // PasswordDigest

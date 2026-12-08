@@ -18,17 +18,17 @@ public enum PaymentMethodEnum {
     ALIPAY("aliPayPlugin", "支付宝"),
 
     /**
-     * 银联-云闪付
-     */
-    UNIONPAY("unionPayPlugin", "银联-云闪付"),
-    /**
      * 余额支付
      */
     WALLET("walletPlugin", "余额支付"),
     /**
      * 线下转账
      */
-    BANK_TRANSFER("bankTransferPlugin", "线下转账");
+    BANK_TRANSFER("bankTransferPlugin", "线下转账"),
+    /**
+     * 未实际支付
+     */
+    NOT_ACTUALLY_PAID("notActuallyPaidPlugin", "未实际支付");
 
     /**
      * 插件id 调用对象，需要实现payment接口

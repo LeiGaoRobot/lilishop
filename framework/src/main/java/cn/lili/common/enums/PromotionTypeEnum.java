@@ -21,6 +21,10 @@ public enum PromotionTypeEnum {
     COUPON("优惠券"),
     PLATFORM_COUPON("平台优惠券"),
     FULL_DISCOUNT("满减"),
+    SINGLE_REDUCTION("单品立减"),
+    PAID_MEMBER("平台付费会员优惠"),
+    @Deprecated
+    MEMBER_BENEFIT("会员折扣"),
     POINTS_GOODS("积分商品"),
     KANJIA("砍价"),
     COUPON_ACTIVITY("优惠券活动");
@@ -29,6 +33,13 @@ public enum PromotionTypeEnum {
      * 有促销库存的活动类型
      */
     public static final PromotionTypeEnum[] haveStockPromotion = new PromotionTypeEnum[]{PINTUAN, SECKILL, KANJIA, POINTS_GOODS};
+
+    /**
+     * 同 SKU 互斥的单品促销类型（不可时间重叠）
+     */
+    public static final PromotionTypeEnum[] exclusiveSkuPromotion = new PromotionTypeEnum[]{
+            SECKILL, PINTUAN, KANJIA, SINGLE_REDUCTION
+    };
 
     /**
      * 有独立促销库存的活动类型
@@ -53,12 +64,25 @@ public enum PromotionTypeEnum {
         return false;
     }
 
+    /**
+     * 获取促销类型的业务名称。
+     *
+     * @return 促销类型名称
+     */
     public String description() {
         return description;
     }
 
     /**
+     * 已下线的活动不再参与促销展示、库存及计价。
+     */
+    public static boolean isRetired(String promotionType) {
+        return !isValid(promotionType) || MEMBER_BENEFIT.name().equals(promotionType);
+    }
+
+    /**
      * 判断促销类型是否有效
+     *
      * @param typeEnumValue
      * @return
      */
@@ -72,6 +96,7 @@ public enum PromotionTypeEnum {
     /**
      * 判断订单类型是否可售后
      * POINTS\KANJIA 两种促销类型的订单不可进行售后
+     *
      * @return true 可售后 false 不可售后
      */
     public static boolean isCanAfterSale(String promotionType) {

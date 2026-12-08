@@ -1,55 +1,62 @@
 package cn.lili.modules.statistics.entity.vo;
 
-
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+
+import java.math.BigDecimal;
 
 /**
  * 营业构成VO
+ *
  * @author Bulbasaur
  * @since 2025/08/25 7:07 下午
  */
 @Data
 public class BusinessCompositionDataVO {
 
-    //订单分类构成
-    @ApiModelProperty(value = "到店自提")
-    private Double storeSelf;
-    @ApiModelProperty(value = "快递发货")
-    private Double express;
-    @ApiModelProperty(value = "线上无需配送")
-    private Double online;
+    // 订单分类构成
+    @Schema(description = "到店自提（元）")
+    private BigDecimal storeSelf;
 
-    //营业收入
-    @ApiModelProperty(value = "商品销售")
-    private Double income;
-    @ApiModelProperty(value = "运费")
-    private Double freight;
-    @ApiModelProperty(value = "商品返现（分销返佣）")
-    private Double incomeBack;
-    @ApiModelProperty(value = "商品销售+费用构成")
-    private Double incomeComposition;
+    @Schema(description = "快递发货（元）")
+    private BigDecimal express;
 
-    //退款统计
-    @ApiModelProperty(value = "退款订单笔数")
+    @Schema(description = "线上无需配送（元）")
+    private BigDecimal online;
+
+    // 营业收入
+    @Schema(description = "商品销售（元）")
+    private BigDecimal income;
+
+    @Schema(description = "运费（元）")
+    private BigDecimal freight;
+
+    @Schema(description = "商品返现（分销返佣）（元）")
+    private BigDecimal incomeBack;
+
+    @Schema(description = "商品销售+费用构成（元）")
+    private BigDecimal incomeComposition;
+
+    // 退款统计
+    @Schema(description = "退款订单笔数")
     private Long refundOrderNum;
-    @ApiModelProperty(value = "退款金额")
-    private Double refund;
-    @ApiModelProperty(value = "退款率")
+
+    @Schema(description = "退款金额（元）")
+    private BigDecimal refund;
+
+    @Schema(description = "退款率")
     private Double refundRate;
 
-    //消费指标
-    @ApiModelProperty(value = "支付金额")
-    private Double pay;
-    @ApiModelProperty(value = "折后笔单价")
-    private Double price;
-    @ApiModelProperty(value = "支付人数")
+    // 消费指标
+    @Schema(description = "支付金额（元）")
+    private BigDecimal pay;
+
+    @Schema(description = "折后笔单价（元）")
+    private BigDecimal price;
+
+    @Schema(description = "支付人数")
     private Long payNum;
-    @ApiModelProperty(value = "折后客单价")
-    private Double priceNum;
 
-
-
-
-
+    @Schema(description = "折后客单价（元）")
+    private BigDecimal priceNum;
 }

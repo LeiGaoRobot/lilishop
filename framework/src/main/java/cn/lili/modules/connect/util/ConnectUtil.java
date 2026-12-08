@@ -7,8 +7,6 @@ import cn.lili.common.enums.ClientTypeEnum;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.enums.ResultUtil;
 import cn.lili.common.exception.ServiceException;
-import cn.lili.common.properties.ApiProperties;
-import cn.lili.common.properties.DomainProperties;
 import cn.lili.common.security.token.Token;
 import cn.lili.common.vo.ResultMessage;
 import cn.lili.modules.connect.config.AuthConfig;
@@ -30,18 +28,18 @@ import cn.lili.modules.system.entity.dto.connect.dto.QQConnectSettingItem;
 import cn.lili.modules.system.entity.dto.connect.dto.WechatConnectSettingItem;
 import cn.lili.modules.system.entity.enums.SettingEnum;
 import cn.lili.modules.system.service.SettingService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 联合登陆工具类
+ * 联合登录工具类
  *
  * @author Chopper
  * @version v1.0
@@ -49,19 +47,15 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class ConnectUtil {
 
-    @Autowired
-    private Cache cache;
-    @Autowired
-    private ConnectService connectService;
-    @Autowired
-    private SettingService settingService;
-    @Autowired
-    private ApiProperties apiProperties;
-    @Autowired
-    private DomainProperties domainProperties;
-
+    /** 缓存服务 */
+    private final Cache cache;
+    /** 联合登录服务 */
+    private final ConnectService connectService;
+    /** 系统设置服务 */
+    private final SettingService settingService;
 
     static String prefix = "/buyer/passport/connect/connect/callback/";
 
@@ -90,7 +84,7 @@ public class ConnectUtil {
         AuthRequest authRequest = this.getAuthRequest(type);
         AuthResponse<ConnectAuthUser> response = authRequest.login(callback);
         ResultMessage<Object> resultMessage;
-        //联合登陆处理，如果响应正常，则录入响应结果到redis
+        //联合登录处理，如果响应正常，则录入响应结果到redis
         if (response.ok()) {
             ConnectAuthUser authUser = response.getData();
             try {

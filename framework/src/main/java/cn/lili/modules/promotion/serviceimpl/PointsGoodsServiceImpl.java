@@ -2,29 +2,29 @@ package cn.lili.modules.promotion.serviceimpl;
 
 import cn.hutool.core.map.MapUtil;
 import cn.hutool.core.text.CharSequenceUtil;
-import cn.hutool.json.JSONUtil;
+import com.alibaba.fastjson2.JSON;
 import cn.lili.common.enums.PromotionTypeEnum;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
-import cn.lili.common.properties.RocketmqCustomProperties;
+import cn.lili.common.vo.PageVO;
 import cn.lili.modules.goods.entity.dos.GoodsSku;
 import cn.lili.modules.goods.service.GoodsSkuService;
 import cn.lili.modules.promotion.entity.dos.PointsGoods;
 import cn.lili.modules.promotion.entity.dos.PromotionGoods;
+import cn.lili.modules.promotion.entity.dto.search.BasePromotionsSearchParams;
 import cn.lili.modules.promotion.entity.enums.PromotionsStatusEnum;
 import cn.lili.modules.promotion.entity.vos.PointsGoodsVO;
 import cn.lili.modules.promotion.mapper.PointsGoodsMapper;
 import cn.lili.modules.promotion.service.PointsGoodsService;
 import cn.lili.modules.promotion.service.PromotionGoodsService;
+import cn.lili.modules.promotion.support.PromotionLifecycleSupport;
 import cn.lili.modules.promotion.tools.PromotionTools;
-import cn.lili.modules.search.utils.EsIndexUtil;
-import cn.lili.rocketmq.RocketmqSendCallbackBuilder;
-import cn.lili.rocketmq.tags.GoodsTagsEnum;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,31 +38,62 @@ import java.util.*;
  **/
 @Service
 @Slf4j
-public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<PointsGoodsMapper, PointsGoods> implements PointsGoodsService {
+@RequiredArgsConstructor
+public class PointsGoodsServiceImpl implements PointsGoodsService {
 
-    /**
-     * 促销商品
-     */
-    @Autowired
-    private PromotionGoodsService promotionGoodsService;
-    /**
-     * 规格商品
-     */
-    @Autowired
-    private GoodsSkuService goodsSkuService;
+    /** 积分商品持久层 */
+    private final PointsGoodsMapper pointsGoodsMapper;
 
-    /**
-     * rocketMq配置
-     */
-    @Autowired
-    private RocketmqCustomProperties rocketmqCustomProperties;
+    /** 促销生命周期支撑组件 */
+    private final PromotionLifecycleSupport promotionLifecycle;
 
-    /**
-     * rocketMq
-     */
-    @Autowired
-    private RocketMQTemplate rocketMQTemplate;
+    /** 促销商品服务 */
+    private final PromotionGoodsService promotionGoodsService;
 
+    /** 规格商品服务 */
+    private final GoodsSkuService goodsSkuService;
+
+    @Override
+    public PointsGoods getById(String id) {
+        return promotionLifecycle.getById(pointsGoodsMapper, id);
+    }
+
+    @Override
+    public List<PointsGoods> list(Wrapper<PointsGoods> queryWrapper) {
+        return promotionLifecycle.list(pointsGoodsMapper, queryWrapper);
+    }
+
+    @Override
+    public long count(Wrapper<PointsGoods> queryWrapper) {
+        return promotionLifecycle.count(pointsGoodsMapper, queryWrapper);
+    }
+
+    @Override
+    public boolean updateById(PointsGoods entity) {
+        return promotionLifecycle.updateById(pointsGoodsMapper, entity);
+    }
+
+    @Override
+    public <S extends BasePromotionsSearchParams> IPage<PointsGoods> pageFindAll(S searchParams, PageVO page) {
+        return promotionLifecycle.pageFindAll(pointsGoodsMapper, searchParams, page);
+    }
+
+    @Override
+    public <S extends BasePromotionsSearchParams> List<PointsGoods> listFindAll(S searchParams) {
+        return promotionLifecycle.listFindAll(pointsGoodsMapper, searchParams);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean savePromotions(PointsGoods promotions) {
+        return promotionLifecycle.savePromotions(pointsGoodsMapper, this, promotions);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean updateStatus(List<String> ids, Long startTime, Long endTime) {
+        return promotionLifecycle.updateStatus(pointsGoodsMapper, this, ids, startTime, endTime);
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -82,7 +113,10 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
             pointsGoods.setStoreName(goodsSku.getStoreName());
 
         }
-        boolean saveBatch = this.saveBatch(promotionsList);
+        boolean saveBatch = !promotionsList.isEmpty();
+        for (PointsGoods pointsGoods : promotionsList) {
+            pointsGoodsMapper.insert(pointsGoods);
+        }
         if (saveBatch) {
             for (PointsGoods pointsGoods : promotionsList) {
                 GoodsSku goodsSku = this.checkSkuExist(pointsGoods.getSkuId());
@@ -94,7 +128,7 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
             boolean saveOrUpdateBatch = this.promotionGoodsService.saveOrUpdateBatch(promotionGoodsList);
             if (saveOrUpdateBatch) {
                 for (PointsGoods pointsGoods : promotionsList) {
-                    this.updateEsGoodsIndex(pointsGoods);
+                    this.updateGoodsIndex(pointsGoods);
                 }
             }
 
@@ -102,12 +136,6 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
         return saveBatch;
     }
 
-    /**
-     * 积分商品更新
-     *
-     * @param promotions 促销信息
-     * @return 是否更新成功
-     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean updatePromotions(PointsGoods promotions) {
@@ -117,18 +145,12 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
         if (this.checkSkuDuplicate(promotions.getSkuId(), promotions.getId()) == null) {
             result = this.updateById(promotions);
             if (this.updatePromotionsGoods(promotions)) {
-                this.updateEsGoodsIndex(promotions);
+                this.updateGoodsIndex(promotions);
             }
         }
         return result;
     }
 
-    /**
-     * 移除促销活动
-     *
-     * @param ids 促销活动id集合
-     * @return 是否移除成功
-     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean removePromotions(List<String> ids) {
@@ -140,15 +162,9 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
             }
         }
         this.promotionGoodsService.deletePromotionGoods(ids);
-        return this.removeByIds(ids);
+        return ids != null && !ids.isEmpty() && pointsGoodsMapper.deleteBatchIds(ids) > 0;
     }
 
-    /**
-     * 根据ID获取积分详情
-     *
-     * @param id 积分商品id
-     * @return 积分详情
-     */
     @Override
     public PointsGoodsVO getPointsGoodsDetail(String id) {
         PointsGoods pointsGoods = this.checkExist(id);
@@ -158,17 +174,12 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
         return pointsGoodsVO;
     }
 
-    /**
-     * 根据ID获取积分详情
-     *
-     * @param skuId 商品SkuId
-     * @return 积分详情
-     */
     @Override
     public PointsGoodsVO getPointsGoodsDetailBySkuId(String skuId) {
         QueryWrapper<PointsGoods> queryWrapper = new QueryWrapper<PointsGoods>().eq("sku_id", skuId);
         queryWrapper.and(PromotionTools.queryPromotionStatus(PromotionsStatusEnum.START));
-        PointsGoods pointsGoods = this.getOne(queryWrapper, false);
+        List<PointsGoods> matched = pointsGoodsMapper.selectList(queryWrapper);
+        PointsGoods pointsGoods = matched == null || matched.isEmpty() ? null : matched.get(0);
         if (pointsGoods == null) {
             log.error("skuId为" + skuId + "的积分商品不存在！");
             throw new ServiceException();
@@ -179,36 +190,20 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
         return pointsGoodsVO;
     }
 
-    /**
-     * 检查促销参数
-     *
-     * @param promotions 促销实体
-     */
     @Override
     public void checkPromotions(PointsGoods promotions) {
-        super.checkPromotions(promotions);
+        promotionLifecycle.checkPromotions(this, promotions);
         GoodsSku goodsSku = this.checkSkuExist(promotions.getSkuId());
         if (promotions.getActiveStock() > goodsSku.getQuantity()) {
             throw new ServiceException(ResultCode.POINT_GOODS_ACTIVE_STOCK_ERROR);
         }
     }
 
-    /**
-     * 检查促销状态
-     *
-     * @param promotions 促销实体
-     */
     @Override
     public void checkStatus(PointsGoods promotions) {
-        super.checkStatus(promotions);
+        promotionLifecycle.checkStatus(this, promotions);
     }
 
-    /**
-     * 更新促销商品信息
-     *
-     * @param promotions 促销实体
-     * @return 是否更新成功
-     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean updatePromotionsGoods(PointsGoods promotions) {
@@ -216,26 +211,14 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
         return this.promotionGoodsService.save(new PromotionGoods(promotions, this.checkSkuExist(promotions.getSkuId())));
     }
 
-    /**
-     * 更新促销信息到商品索引
-     *
-     * @param promotions 促销实体
-     */
-    @Override
-    public void updateEsGoodsIndex(PointsGoods promotions) {
-        super.updateEsGoodsIndex(promotions);
-        Map<String, Object> query = MapUtil.builder(new HashMap<String, Object>()).put("id", promotions.getSkuId()).build();
-        Map<String, Object> update = MapUtil.builder(new HashMap<String, Object>()).put("points", promotions.getPoints()).build();
-        //修改规格索引,发送mq消息
-        Map<String, Object> updateIndexFieldsMap = EsIndexUtil.getUpdateIndexFieldsMap(query, update);
-        String destination = rocketmqCustomProperties.getGoodsTopic() + ":" + GoodsTagsEnum.UPDATE_GOODS_INDEX_FIELD.name();
-        rocketMQTemplate.asyncSend(destination, JSONUtil.toJsonStr(updateIndexFieldsMap), RocketmqSendCallbackBuilder.commonCallback());
-    }
-
-
     @Override
     public PromotionTypeEnum getPromotionType() {
         return PromotionTypeEnum.POINTS_GOODS;
+    }
+
+    @Override
+    public boolean allowExistSame() {
+        return true;
     }
 
     /**
@@ -253,16 +236,11 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
         return pointsGoods;
     }
 
-    @Override
-    public boolean allowExistSame() {
-        return true;
-    }
-
     /**
      * 检查积分商品是否重复存在
      *
      * @param skuId 商品SkuId
-     * @param id    积分商品I（可选）
+     * @param id    积分商品ID（可选）
      * @return 积分商品信息
      */
     private PointsGoods checkSkuDuplicate(String skuId, String id) {
@@ -274,7 +252,8 @@ public class PointsGoodsServiceImpl extends AbstractPromotionsServiceImpl<Points
         queryWrapper.and(i -> i
                 .or(PromotionTools.queryPromotionStatus(PromotionsStatusEnum.START))
                 .or(PromotionTools.queryPromotionStatus(PromotionsStatusEnum.NEW)));
-        return this.getOne(queryWrapper, false);
+        List<PointsGoods> matched = pointsGoodsMapper.selectList(queryWrapper);
+        return matched == null || matched.isEmpty() ? null : matched.get(0);
     }
 
     /**

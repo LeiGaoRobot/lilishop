@@ -8,7 +8,6 @@ import cn.lili.modules.order.order.entity.vo.OrderComplaintSearchParams;
 import cn.lili.modules.order.order.entity.vo.OrderComplaintVO;
 import cn.lili.modules.order.order.entity.vo.StoreAppealVO;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
 
 /**
  * 交易投诉业务层
@@ -16,7 +15,7 @@ import com.baomidou.mybatisplus.extension.service.IService;
  * @author paulG
  * @since 2020/12/4
  **/
-public interface OrderComplaintService extends IService<OrderComplaint> {
+public interface OrderComplaintService {
 
     /**
      * 分页获取交易投诉信息
@@ -44,7 +43,8 @@ public interface OrderComplaintService extends IService<OrderComplaint> {
     OrderComplaint getOrderComplainByStoreId(String storeId);
 
     /**
-     * 添加交易投诉
+     * 为当前买家被商家拒绝或终止的售后添加投诉，同一售后同时最多一笔未结束投诉。
+     * 历史订单投诉继续保留；投诉处理及裁决不直接修改售后或触发退款。
      *
      * @param orderComplaintDTO 交易投诉信息
      * @return 添加结果
@@ -85,7 +85,7 @@ public interface OrderComplaintService extends IService<OrderComplaint> {
     /**
      * 店铺申诉
      *
-     * @param storeAppealVO
+     * @param storeAppealVO 店铺申诉参数
      * @return 操作状态
      */
     boolean appeal(StoreAppealVO storeAppealVO);

@@ -6,15 +6,19 @@ import cn.lili.common.security.context.UserContext;
 import cn.lili.common.security.enums.UserEnums;
 import cn.lili.common.utils.DateUtil;
 import cn.lili.common.vo.PageVO;
+import cn.lili.modules.goods.entity.enums.GoodsTypeEnum;
+import cn.lili.modules.order.cart.entity.enums.DeliveryMethodEnum;
 import cn.lili.modules.order.order.entity.enums.*;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.annotation.JsonFormat;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.springframework.format.annotation.DateTimeFormat;
 
+import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 
 /**
  * 订单查询参数
@@ -28,13 +32,19 @@ public class OrderSearchParams extends PageVO {
 
     private static final long serialVersionUID = -6380573339089959194L;
 
-    @ApiModelProperty(value = "商品名称")
+    @Schema(description = "商品名称")
     private String goodsName;
 
-    @ApiModelProperty(value = "订单编号")
+    /**
+     * @see GoodsTypeEnum
+     */
+    @Schema(description = "商品类型", allowableValues = "PHYSICAL_GOODS,VIRTUAL_GOODS,E_COUPON,APPOINTMENT_GOODS")
+    private String goodsType;
+
+    @Schema(description = "订单编号")
     private String orderSn;
 
-    @ApiModelProperty(value = "页面标签",
+    @Schema(description = "页面标签",
             example = "ALL:全部," +
                     "WAIT_PAY:待付款," +
                     "WAIT_ROG:待收货," +
@@ -42,87 +52,100 @@ public class OrderSearchParams extends PageVO {
                     "COMPLETE:已完成")
     private String tag;
 
-    @ApiModelProperty(value = "商家ID")
+    @Schema(description = "商家ID")
     private String storeId;
 
-    @ApiModelProperty(value = "会员ID")
+    @Schema(description = "客户ID")
     private String memberId;
 
-    @ApiModelProperty(value = "收货人")
+    @Schema(description = "收货人")
     private String shipName;
 
-    @ApiModelProperty(value = "买家昵称")
+    @Schema(description = "收货人手机")
+    private String consigneeMobile;
+
+    @Schema(description = "店铺名称")
+    private String storeName;
+
+    @Schema(description = "买家昵称")
     private String buyerName;
 
-    @ApiModelProperty(value = "订单状态")
+    @Schema(description = "订单状态")
     private String orderStatus;
 
-    @ApiModelProperty(value = "付款状态")
+    @Schema(description = "付款状态")
     private String payStatus;
 
-    @ApiModelProperty(value = "关键字 商品名称/买家名称/店铺名称")
+    @Schema(description = "关键字 商品名称/买家名称/店铺名称")
     private String keywords;
 
     /**
      * @see OrderTypeEnum
      * @see cn.lili.modules.order.order.entity.enums.OrderPromotionTypeEnum
      */
-    @ApiModelProperty(value = "订单类型", allowableValues = "NORMAL,VIRTUAL,GIFT,PINTUAN,POINT")
+    @Schema(description = "订单类型", allowableValues = "NORMAL,VIRTUAL,GIFT,PINTUAN,POINT")
     private String orderType;
 
-    @ApiModelProperty(value = "支付方式")
+    @Schema(description = "支付方式")
     private String paymentMethod;
 
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
     @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @ApiModelProperty(value = "支付时间")
+    @Schema(description = "支付时间")
     private Date paymentTime;
 
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
     @DateTimeFormat(pattern = "yyyy-MM-dd")
-    @ApiModelProperty(value = "下单开始时间")
+    @Schema(description = "下单开始时间")
     private Date startDate;
 
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
     @DateTimeFormat(pattern = "yyyy-MM-dd")
-    @ApiModelProperty(value = "下单结束时间")
+    @Schema(description = "下单结束时间")
     private Date endDate;
 
-    @ApiModelProperty(value = "订单来源")
+    @Schema(description = "订单来源")
     private String clientType;
 
     /**
      * @see CommentStatusEnum
      */
-    @ApiModelProperty(value = "评论状态:未评论(UNFINISHED),待追评(WAIT_CHASE),评论完成(FINISHED)，")
+    @Schema(description = "评论状态:未评论(UNFINISHED),待追评(WAIT_CHASE),评论完成(FINISHED)，")
     private String commentStatus;
 
-    @ApiModelProperty(value = "是否为其他订单下的订单，如果是则为依赖订单的sn，否则为空")
+    @Schema(description = "是否为其他订单下的订单，如果是则为依赖订单的sn，否则为空")
     private String parentOrderSn;
 
-    @ApiModelProperty(value = "是否为某订单类型的订单，如果是则为订单类型的id，否则为空")
+    @Schema(description = "是否为某订单类型的订单，如果是则为订单类型的id，否则为空")
     private String promotionId;
 
-    @ApiModelProperty(value = "总价格,可以为范围，如10_1000")
+    @Schema(description = "总价格,可以为范围，如10_1000")
     private String flowPrice;
 
     /**
      * @see OrderPromotionTypeEnum
      */
-    @ApiModelProperty(value = "订单促销类型")
+    @Schema(description = "订单促销类型")
     private String orderPromotionType;
+
+    @Schema(description = "直播间Id")
+    private String liveRoomId;
+
+    @Schema(description = "订单状态列表")
+    private List<String> orderStatusList;
 
     public <T> QueryWrapper<T> queryWrapper() {
         AuthUser currentUser = UserContext.getCurrentUser();
         QueryWrapper<T> wrapper = new QueryWrapper<>();
 
-        //关键字查询
+        //关键字查询。商品名称走 EXISTS，数量统计只查 li_order，不能引用 oi 别名。
         if (CharSequenceUtil.isNotEmpty(keywords)) {
+            String keywordLike = likePattern(keywords);
             wrapper.and(keyWrapper -> keyWrapper.like("o.sn", keywords).or()
-                    .like("oi.goods_name", keywords).or()
                     .like("o.consignee_name", keywords).or()
                     .like("o.consignee_mobile", keywords).or()
-                    .like("o.store_name", keywords));
+                    .like("o.store_name", keywords).or()
+                    .apply(orderItemGoodsNameExists("oi_kw"), keywordLike));
         }
         if (currentUser != null) {
             //按卖家查询
@@ -154,9 +177,22 @@ public class OrderSearchParams extends PageVO {
 
         //物流查询
         wrapper.like(CharSequenceUtil.isNotEmpty(shipName), "o.consignee_name", shipName);
+        wrapper.like(CharSequenceUtil.isNotEmpty(consigneeMobile), "o.consignee_mobile", consigneeMobile);
+        wrapper.like(CharSequenceUtil.isNotEmpty(storeName), "o.store_name", storeName);
 
-        //按商品名称查询
-        wrapper.like(CharSequenceUtil.isNotEmpty(goodsName), "oi.goods_name", goodsName);
+        //按商品名称查询。用 EXISTS，列表和 orderNum 都能带上同一条件。
+        if (CharSequenceUtil.isNotEmpty(goodsName)) {
+            wrapper.apply(orderItemGoodsNameExists("oi_gn"), likePattern(goodsName));
+        }
+
+        //按商品类型查询。订单类型无法区分实物/虚拟（购物车下单都会记成 NORMAL），以商品表为准。
+        if (CharSequenceUtil.isNotEmpty(goodsType)
+                && Arrays.stream(GoodsTypeEnum.values()).anyMatch(item -> item.name().equals(goodsType))) {
+            wrapper.apply(
+                    "EXISTS (SELECT 1 FROM li_order_item oi_gt INNER JOIN li_goods g ON g.id = oi_gt.goods_id "
+                            + "WHERE oi_gt.order_sn = o.sn AND oi_gt.delete_flag = 0 AND g.goods_type = {0})",
+                    goodsType);
+        }
 
         //按支付方式
         wrapper.eq(CharSequenceUtil.isNotEmpty(paymentMethod), "o.payment_method", paymentMethod);
@@ -190,6 +226,19 @@ public class OrderSearchParams extends PageVO {
                 case WAIT_ROG:
                     wrapper.eq(orderStatusColumn, OrderStatusEnum.DELIVERED.name());
                     break;
+                //待收货/使用：物流已发货，以及虚拟待核验、自提待核销
+                case WAIT_USE:
+                    wrapper.and(use -> use.in(orderStatusColumn, Arrays.asList(
+                                    OrderStatusEnum.DELIVERED.name(),
+                                    OrderStatusEnum.TAKE.name(),
+                                    OrderStatusEnum.STAY_PICKED_UP.name()))
+                            .or(paid -> paid.eq(orderStatusColumn, OrderStatusEnum.PAID.name())
+                                    .and(kind -> kind.eq("o.order_type", OrderTypeEnum.VIRTUAL.name())
+                                            .or()
+                                            .eq("o.order_type", OrderTypeEnum.APPOINTMENT.name())
+                                            .or()
+                                            .eq("o.delivery_method", DeliveryMethodEnum.SELF_PICK_UP.name()))));
+                    break;
                 //已取消
                 case CANCELLED:
                     wrapper.eq(orderStatusColumn, OrderStatusEnum.CANCELLED.name());
@@ -210,6 +259,12 @@ public class OrderSearchParams extends PageVO {
 
         wrapper.eq(CharSequenceUtil.isNotEmpty(orderPromotionType), "o.order_promotion_type", orderPromotionType);
 
+        wrapper.eq(CharSequenceUtil.isNotEmpty(liveRoomId), "o.live_room_id", liveRoomId);
+
+        if(orderStatusList != null){
+            wrapper.eq("o.order_status", orderStatusList);
+        }
+
         if (CharSequenceUtil.isNotEmpty(flowPrice)) {
             String[] s = flowPrice.split("_");
             if (s.length > 1) {
@@ -220,6 +275,16 @@ public class OrderSearchParams extends PageVO {
         }
         wrapper.eq("o.delete_flag", false);
         return wrapper;
+    }
+
+    private static String orderItemGoodsNameExists(String alias) {
+        return "EXISTS (SELECT 1 FROM li_order_item " + alias
+                + " WHERE " + alias + ".order_sn = o.sn AND " + alias + ".delete_flag = 0 AND "
+                + alias + ".goods_name LIKE {0})";
+    }
+
+    private static String likePattern(String value) {
+        return "%" + value + "%";
     }
 
 }

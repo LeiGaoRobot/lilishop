@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>2.4.10</version>
+        <version>4.0.5</version>
         <relativePath/>
     </parent>
 
@@ -17,125 +17,208 @@
     <packaging>pom</packaging>
 
     <properties>
-        <java.version>1.8</java.version>
-        <revision>4.3</revision>
+        <java.version>21</java.version>
+        <revision>5.1.0</revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <skipTests>true</skipTests>
         <docker-registry>registry.cn-beijing.aliyuncs.com/lili-images</docker-registry>
         <images-version>1</images-version>
-        <alipay-sdk-version>4.22.32.ALL</alipay-sdk-version>
-        <mybatis-plus-version>3.5.5</mybatis-plus-version>
-        <Hutool-version>5.8.24</Hutool-version>
-        <TinyPinyin-verions>2.0.3.RELEASE</TinyPinyin-verions>
+        <alipay-sdk-version>4.40.1107.ALL</alipay-sdk-version>
+        <mybatis-plus-version>3.5.15</mybatis-plus-version>
+        <Hutool-version>5.8.41</Hutool-version>
         <jasypt-version>3.0.4</jasypt-version>
         <neetl-version>2.9.10</neetl-version>
-        <lombok-version>1.18.30</lombok-version>
-        <redisson>3.15.6</redisson>
-        <aliyun-version>4.5.18</aliyun-version>
-        <aliyun-sdk-oss-version>3.11.1</aliyun-sdk-oss-version>
-        <aliyun-sdk-dysms-version>2.0.8</aliyun-sdk-dysms-version>
-        <aliyun-version>4.6.0</aliyun-version>
-        <aliyun-sdk-oss-version>3.14.0</aliyun-sdk-oss-version>
+        <lombok-version>1.18.34</lombok-version>
+        <redisson>3.52.0</redisson>
+
+        <aliyun-sdk-oss-version>3.18.5</aliyun-sdk-oss-version>
         <aliyun-sdk-dysms-version>2.0.9</aliyun-sdk-dysms-version>
-        <rocketmq-version>2.2.2</rocketmq-version>
-        <jwt-version>0.11.2</jwt-version>
-        <sharding-jdbc-version>4.0.0</sharding-jdbc-version>
+        <jwt-version>0.13.0</jwt-version>
         <druid-version>1.2.16</druid-version>
         <simple-http-version>1.0.3</simple-http-version>
-        <antlr4-version>4.7.2</antlr4-version>
-        <antlr4-runtime-version>4.7.2</antlr4-runtime-version>
-        <knife4j.version>2.0.9</knife4j.version>
-        <de.codecentric>2.6.6</de.codecentric>
-        <userAgentUtils>1.21</userAgentUtils>
-        <poi-version>5.2.3</poi-version>
-        <poi-ooxml-version>5.2.3</poi-ooxml-version>
-        <logstash-logback-encoder>7.1.1</logstash-logback-encoder>
+
+        <poi-version>5.5.1</poi-version>
+        <poi-ooxml-version>5.5.1</poi-ooxml-version>
         <zxing>3.5.0</zxing>
-        <slf4j-api>1.7.36</slf4j-api>
         <xk-time>3.2.3</xk-time>
-        <commons-text>1.9</commons-text>
-        <enjoy.version>4.3</enjoy.version>
-        <xxl-job>2.3.0</xxl-job>
         <spotify>1.2.2</spotify>
-        <spring-boot-admin>2.3.1</spring-boot-admin>
+
         <owasp-java-html-sanitizer>20211018.2</owasp-java-html-sanitizer>
-        <minio.version>8.0.3</minio.version>
-        <huaweicloud-obs.version>3.20.6.2</huaweicloud-obs.version>
+        <minio.version>8.5.17</minio.version>
+        <huaweicloud-obs.version>3.25.5</huaweicloud-obs.version>
         <cos.version>5.6.97</cos.version>
-        <tencentcloud.version>3.1.693</tencentcloud.version>
+        <tencentcloud-live.version>3.2.66</tencentcloud-live.version>
+        <tencentcloud-sms.version>3.2.65</tencentcloud-sms.version>
         <kuaidi100-api.version>1.0.11</kuaidi100-api.version>
+        <fastjson.version>2.0.59</fastjson.version>
+        <okio.version>3.14.0</okio.version>
+        <okhttp.version>4.12.0</okhttp.version>
+        <jacoco.version>0.8.16</jacoco.version>
+        <jacocoArgLine/>
+        <spotless.version>2.44.5</spotless.version>
+        <spotless.ratchetFrom>HEAD</spotless.ratchetFrom>
+        <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
+        <checkstyle.version>10.21.4</checkstyle.version>
     </properties>
 
     <modules>
         <module>framework</module>
-        <module>buyer-api</module>
+        <module>plugins</module>
         <module>manager-api</module>
-        <module>seller-api</module>
-        <module>common-api</module>
-        <module>consumer</module>
-        <module>admin</module>
+        <module>buyer-api</module>
         <module>im-api</module>
     </modules>
 
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.squareup.okio</groupId>
+                <artifactId>okio-jvm</artifactId>
+                <version>${okio.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.squareup.okio</groupId>
+                <artifactId>okio</artifactId>
+                <version>${okio.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.squareup.okhttp3</groupId>
+                <artifactId>okhttp</artifactId>
+                <version>${okhttp.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <artifactId>slf4j-api</artifactId>
+                    <groupId>org.slf4j</groupId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+    </dependencies>
+
     <build>
-        <plugins>
-
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <version>${maven-compiler-plugin.version}</version>
-                <configuration>
-                    <source>${java.version}</source>
-                    <target>${java.version}</target>
-                </configuration>
-            </plugin>
-
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-resources-plugin</artifactId>
-                <version>3.1.0</version>
-            </plugin>
-            <plugin>
-                <groupId>com.spotify</groupId>
-                <artifactId>docker-maven-plugin</artifactId>
-                <version>${spotify}</version>
-                <configuration>
-                    <imageName>${docker-registry}/${project.artifactId}:${revision}.${images-version}</imageName>
-                    <baseImage>java</baseImage>
-                    <entryPoint>["java", "-jar", "/${project.build.finalName}.jar"]</entryPoint>
-                    <resources>
-                        <resource>
-                            <targetPath>/</targetPath>
-                            <directory>${project.build.directory}</directory>
-                            <include>${project.build.finalName}.jar</include>
-                        </resource>
-                    </resources>
-                </configuration>
-            </plugin>
-
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-javadoc-plugin</artifactId>
-                <version>${maven-javadoc-plugin.version}</version>
-            </plugin>
-        </plugins>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <configuration>
+                        <annotationProcessorPaths>
+                            <path>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok</artifactId>
+                                <version>${lombok-version}</version>
+                            </path>
+                        </annotationProcessorPaths>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <configuration>
+                        <argLine>@{jacocoArgLine} -XX:+EnableDynamicAgentLoading</argLine>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
     </build>
 
-    <repositories>
-        <repository>
-            <id>central</id>
-            <name>aliyun maven</name>
-            <url>https://maven.aliyun.com/repository/public</url>
-            <layout>default</layout>
-            <!-- 是否开启发布版构件下载 -->
-            <releases>
-                <enabled>true</enabled>
-            </releases>
-            <!-- 是否开启快照版构件下载 -->
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-    </repositories>
+    <profiles>
+        <!-- 按需开启 JaCoCo 代码覆盖率报告（mvn -Pcoverage test/package），日常本地开发默认不介入、零耗时 -->
+        <profile>
+            <id>coverage</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <version>${jacoco.version}</version>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/entity/dos/**</exclude>
+                                <exclude>**/entity/dto/**</exclude>
+                                <exclude>**/entity/vos/**</exclude>
+                                <exclude>**/entity/vo/**</exclude>
+                                <exclude>**/entity/enums/**</exclude>
+                                <exclude>**/common/vo/**</exclude>
+                                <exclude>**/common/enums/**</exclude>
+                                <exclude>**/common/properties/**</exclude>
+                                <exclude>**/*Application.class</exclude>
+                            </excludes>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>prepare-agent</id>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                                <configuration>
+                                    <propertyName>jacocoArgLine</propertyName>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>report</id>
+                                <phase>test</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- 按需开启增量代码格式与轻量静态检查门禁（mvn -Pquality spotless:check / spotless:apply / checkstyle:check），默认仅约束改动文件 -->
+        <profile>
+            <id>quality</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.diffplug.spotless</groupId>
+                        <artifactId>spotless-maven-plugin</artifactId>
+                        <version>${spotless.version}</version>
+                        <configuration>
+                            <ratchetFrom>${spotless.ratchetFrom}</ratchetFrom>
+                            <lineEndings>PRESERVE</lineEndings>
+                            <java>
+                                <removeUnusedImports/>
+                                <trimTrailingWhitespace/>
+                                <endWithNewline/>
+                                <indent>
+                                    <spaces>true</spaces>
+                                    <spacesPerTab>4</spacesPerTab>
+                                </indent>
+                            </java>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-checkstyle-plugin</artifactId>
+                        <version>${checkstyle-plugin.version}</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>com.puppycrawl.tools</groupId>
+                                <artifactId>checkstyle</artifactId>
+                                <version>${checkstyle.version}</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <configLocation>${maven.multiModuleProjectDirectory}/config/checkstyle/checkstyle.xml</configLocation>
+                            <encoding>UTF-8</encoding>
+                            <consoleOutput>true</consoleOutput>
+                            <violationSeverity>error</violationSeverity>
+                            <failsOnError>true</failsOnError>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

@@ -4,7 +4,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 import cn.lili.modules.order.aftersale.entity.enums.ComplaintStatusEnum;
 import cn.lili.modules.order.order.entity.dos.OrderComplaint;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 /**
@@ -19,26 +19,39 @@ public class OrderComplaintSearchParams {
     /**
      * @see ComplaintStatusEnum
      */
-    @ApiModelProperty(value = "交易投诉状态")
+    @Schema(description = "交易投诉状态")
     private String status;
 
-    @ApiModelProperty(value = "订单号")
+    @Schema(description = "订单号")
     private String orderSn;
 
-    @ApiModelProperty(value = "会员id")
+    @Schema(description = "精确匹配li_after_sale.sn，历史订单投诉无售后单号")
+    private String afterSaleSn;
+
+    @Schema(description = "true仅查未结束投诉，排除CANCEL已撤销和COMPLETE已完成；默认查询全部")
+    private Boolean activeOnly;
+
+    @Schema(description = "客户id")
     private String memberId;
 
-    @ApiModelProperty(value = "会员名称")
+    @Schema(description = "客户名称")
     private String memberName;
 
-    @ApiModelProperty(value = "商家id")
+    @Schema(description = "商家id")
     private String storeId;
 
-    @ApiModelProperty(value = "商家名称")
+    @Schema(description = "商家名称")
     private String storeName;
 
+    /** 构建按用户、店铺、订单及精确售后单号隔离的投诉查询条件，可仅查询未结束投诉。 */
     public LambdaQueryWrapper<OrderComplaint> lambdaQueryWrapper() {
         LambdaQueryWrapper<OrderComplaint> queryWrapper = new LambdaQueryWrapper<>();
+        if (CharSequenceUtil.isNotBlank(afterSaleSn)) {
+            queryWrapper.eq(OrderComplaint::getAfterSaleSn, afterSaleSn);
+        }
+        if (Boolean.TRUE.equals(activeOnly)) {
+            queryWrapper.notIn(OrderComplaint::getComplainStatus, ComplaintStatusEnum.CANCEL.name(), ComplaintStatusEnum.COMPLETE.name());
+        }
         if (CharSequenceUtil.isNotEmpty(status)) {
             queryWrapper.eq(OrderComplaint::getComplainStatus, status);
         }

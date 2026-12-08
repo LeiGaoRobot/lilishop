@@ -5,9 +5,10 @@ import cn.lili.common.security.context.UserContext;
 import cn.lili.common.vo.ResultMessage;
 import cn.lili.modules.im.entity.vo.SeatVO;
 import cn.lili.modules.im.service.SeatService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.beans.factory.annotation.Autowired;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,16 +24,16 @@ import java.util.List;
  * 2022-02-10 11:50
  */
 @RestController
-@Api(tags = "店铺端,坐席管理")
+@Tag(name = "店铺端,坐席管理")
 @RequestMapping("/store/seat/setting")
 @Transactional(rollbackFor = Exception.class)
+@RequiredArgsConstructor
 public class SeatStoreController {
 
+    /** 客服坐席服务 */
+    private final SeatService seatService;
 
-    @Autowired
-    private SeatService seatService;
-
-    @ApiOperation(value = "分页获取坐席")
+    @Operation(description = "分页获取坐席")
     @GetMapping("/list")
     public ResultMessage<List<SeatVO>> getSeats() {
         return ResultUtil.data(seatService.seatVoList(UserContext.getCurrentUser().getTenantId()));

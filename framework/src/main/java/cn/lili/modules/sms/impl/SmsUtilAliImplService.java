@@ -16,14 +16,13 @@ import cn.lili.modules.system.entity.dto.SmsSetting;
 import cn.lili.modules.system.entity.enums.SettingEnum;
 import cn.lili.modules.system.service.SettingService;
 import cn.lili.modules.verification.entity.enums.VerificationEnums;
-import com.google.gson.Gson;
+import cn.lili.common.utils.JsonUtil;
 import com.xkcoding.http.util.StringUtil;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -35,16 +34,17 @@ import java.util.Map;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class SmsUtilAliImplService implements SmsUtil {
 
-    @Autowired
-    private Cache cache;
-    @Autowired
-    private SettingService settingService;
-    @Autowired
-    private MemberService memberService;
-    @Autowired
-    private SmsPluginFactory smsPluginFactory;
+    /** 缓存服务 */
+    private final Cache cache;
+    /** 系统配置服务 */
+    private final SettingService settingService;
+    /** 会员服务 */
+    private final MemberService memberService;
+    /** 短信插件工厂 */
+    private final SmsPluginFactory smsPluginFactory;
 
     @Override
     public void sendSmsCode(String mobile, VerificationEnums verificationEnums, String uuid) {
@@ -53,7 +53,7 @@ public class SmsUtilAliImplService implements SmsUtil {
         if (StrUtil.isBlank(setting.getSettingValue())) {
             throw new ServiceException(ResultCode.ALI_SMS_SETTING_ERROR);
         }
-        SmsSetting smsSetting = new Gson().fromJson(setting.getSettingValue(), SmsSetting.class);
+        SmsSetting smsSetting = JsonUtil.fromJson(setting.getSettingValue(), SmsSetting.class);
 
         //验证码
         String code = CommonUtil.getRandomNum();
@@ -123,7 +123,7 @@ public class SmsUtilAliImplService implements SmsUtil {
     @Override
     public boolean verifyCode(String mobile, VerificationEnums verificationEnums, String uuid, String code) {
         Object result = cache.get(cacheKey(verificationEnums, mobile, uuid));
-        if (code.equals(result) || "0".equals( code)) {
+        if (code.equals(result)) {
             //校验之后，删除
             cache.remove(cacheKey(verificationEnums, mobile, uuid));
             return true;
@@ -134,8 +134,8 @@ public class SmsUtilAliImplService implements SmsUtil {
     }
 
     @Override
-    public void sendBatchSms(String signName, List<String> mobile, String templateCode) {
-        smsPluginFactory.smsPlugin().sendBatchSms(signName, mobile, templateCode);
+    public void sendNoticeSms(String signName, String mobile, String templateCode, Map<String, String> param) {
+        smsPluginFactory.smsPlugin().sendSmsCode(signName, mobile, param, templateCode);
     }
 
 

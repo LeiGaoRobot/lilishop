@@ -1,14 +1,17 @@
 package cn.lili.modules.goods.sku;
 
-import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.lang.Assert;
-import cn.hutool.json.JSONUtil;
+import cn.hutool.core.text.CharSequenceUtil;
 import cn.lili.modules.goods.entity.dos.Goods;
 import cn.lili.modules.goods.entity.dos.GoodsSku;
+import cn.lili.modules.goods.util.GoodsCodeGenerator;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.*;
+
+import com.alibaba.fastjson2.JSON;
 
 /**
  * @author paulG
@@ -19,6 +22,14 @@ public class GoodsSkuBuilder {
 
 
     private static final String IMAGES_KEY = "images";
+
+    /**
+     * 发品/编辑时随 SKU 一并提交、但不属于规格维度的字段。
+     */
+    private static final Set<String> IGNORE_SKU_META_KEYS = Set.of(
+            "id", "sn", "cost", "price", "quantity", "weight", "alertQuantity",
+            "specList", "slotCapacities", "goodsGalleryList"
+    );
 
 
     /**
@@ -63,19 +74,18 @@ public class GoodsSkuBuilder {
         //规格值
         Map<String, Object> specMap = new LinkedHashMap<>();
 
-        // 原始规格项
-        String[] ignoreOriginKeys = {"id", "sn", "cost", "price", "quantity", "weight", "alertQuantity"};
         //获取规格信息
         for (Map.Entry<String, Object> spec : skuInfo.entrySet()) {
-            //保存新增规格信息
-            if (!CollUtil.contains(Arrays.asList(ignoreOriginKeys), spec.getKey()) && spec.getValue() != null) {
-                specMap.put(spec.getKey(), spec.getValue());
-                if (!spec.getKey().equals(IMAGES_KEY)) {
-                    //设置商品名称
-                    goodsName.append(" ").append(spec.getValue());
-                    //规格简短信息
-                    simpleSpecs.append(" ").append(spec.getValue());
-                }
+            if (IGNORE_SKU_META_KEYS.contains(spec.getKey()) || spec.getValue() == null) {
+                continue;
+            }
+            // 保存新增规格信息
+            specMap.put(spec.getKey(), spec.getValue());
+            if (!IMAGES_KEY.equals(spec.getKey()) && isScalarSpecValue(spec.getValue())) {
+                //设置商品名称
+                goodsName.append(" ").append(spec.getValue());
+                //规格简短信息
+                simpleSpecs.append(" ").append(spec.getValue());
             }
         }
         //设置规格信息
@@ -84,15 +94,23 @@ public class GoodsSkuBuilder {
 
         //规格信息
         goodsSku.setId(Convert.toStr(skuInfo.get("id"), ""));
-        goodsSku.setSn(Convert.toStr(skuInfo.get("sn")));
+        //SKU编码：已有值保留（编辑场景），为空则自动生成
+        String sn = Convert.toStr(skuInfo.get("sn"));
+        goodsSku.setSn(CharSequenceUtil.isBlank(sn) ? GoodsCodeGenerator.skuCode() : sn);
         goodsSku.setWeight(Convert.toDouble(skuInfo.get("weight"), 0D));
-        goodsSku.setPrice(Convert.toDouble(skuInfo.get("price"), 0D));
-        goodsSku.setCost(Convert.toDouble(skuInfo.get("cost"), 0D));
+        goodsSku.setPrice(Convert.toBigDecimal(skuInfo.get("price"), BigDecimal.ZERO));
+        goodsSku.setCost(Convert.toBigDecimal(skuInfo.get("cost"), BigDecimal.ZERO));
         goodsSku.setQuantity(Convert.toInt(skuInfo.get("quantity"), 0));
-        goodsSku.setSpecs(JSONUtil.toJsonStr(specMap));
+        goodsSku.setSpecs(JSON.toJSONString(specMap));
         goodsSku.setSimpleSpecs(simpleSpecs.toString());
         goodsSku.setAlertQuantity(Convert.toInt(skuInfo.get("alertQuantity"), 0));
     }
 
+    private static boolean isScalarSpecValue(Object value) {
+        return value instanceof CharSequence
+                || value instanceof Number
+                || value instanceof Boolean
+                || value instanceof Character;
+    }
 
 }

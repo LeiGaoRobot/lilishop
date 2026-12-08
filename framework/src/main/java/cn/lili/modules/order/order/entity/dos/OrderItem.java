@@ -1,10 +1,12 @@
 package cn.lili.modules.order.order.entity.dos;
 
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.json.JSONUtil;
+import com.alibaba.fastjson2.JSON;
 import cn.lili.common.enums.PromotionTypeEnum;
 import cn.lili.common.utils.BeanUtil;
+import java.math.BigDecimal;
 import cn.lili.common.utils.SnowFlake;
+import cn.lili.modules.goods.entity.vo.CardKeyVO;
 import cn.lili.modules.order.cart.entity.dto.TradeDTO;
 import cn.lili.modules.order.cart.entity.vo.CartSkuVO;
 import cn.lili.modules.order.cart.entity.vo.CartVO;
@@ -15,14 +17,16 @@ import cn.lili.modules.order.order.entity.enums.OrderItemAfterSaleStatusEnum;
 import cn.lili.modules.order.order.entity.enums.RefundStatusEnum;
 import cn.lili.modules.promotion.entity.vos.PromotionSkuVO;
 import cn.lili.mybatis.BaseEntity;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
 import java.util.stream.Collectors;
+import java.util.List;
 
 /**
  * 子订单
@@ -32,102 +36,135 @@ import java.util.stream.Collectors;
  */
 @Data
 @TableName("li_order_item")
-@ApiModel(value = "子订单")
+@Schema(description = "子订单")
 @NoArgsConstructor
 @AllArgsConstructor
+@EqualsAndHashCode(callSuper = false)
 public class OrderItem extends BaseEntity {
 
     private static final long serialVersionUID = 2108971190191410182L;
 
-    @ApiModelProperty(value = "订单编号")
+    @Schema(description = "订单编号")
     private String orderSn;
 
-    @ApiModelProperty(value = "子订单编号")
+    @Schema(description = "子订单编号")
     private String sn;
 
-    @ApiModelProperty(value = "单价")
-    private Double unitPrice;
+    @Schema(description = "成交单价，单位元，对应li_order_item.unit_price")
+    private BigDecimal unitPrice;
 
-    @ApiModelProperty(value = "小记")
-    private Double subTotal;
+    @Schema(description = "商品小计，单位元，沿用成交单价与数量的原口径")
+    private BigDecimal subTotal;
 
-    @ApiModelProperty(value = "商品ID")
+    @Schema(description = "商品ID")
     private String goodsId;
 
-    @ApiModelProperty(value = "货品ID")
+    @Schema(description = "货品ID")
     private String skuId;
 
-    @ApiModelProperty(value = "销售量")
+    @Schema(description = "销售量")
     private Integer num;
 
-    @ApiModelProperty(value = "交易编号")
+    @Schema(description = "交易编号")
     private String tradeSn;
 
-    @ApiModelProperty(value = "图片")
+    @Schema(description = "图片")
     private String image;
 
-    @ApiModelProperty(value = "商品名称")
+    @Schema(description = "商品名称")
     private String goodsName;
 
-    @ApiModelProperty(value = "分类ID")
+    @Schema(description = "分类ID")
     private String categoryId;
 
-    @ApiModelProperty(value = "快照id")
+    @Schema(description = "快照id")
     private String snapshotId;
 
-    @ApiModelProperty(value = "规格json")
+    @Schema(description = "规格json")
     private String specs;
 
-    @ApiModelProperty(value = "促销类型")
+    @Schema(description = "促销类型")
     private String promotionType;
 
-    @ApiModelProperty(value = "促销id")
+    @Schema(description = "促销id")
     private String promotionId;
 
-    @ApiModelProperty(value = "销售金额")
-    private Double goodsPrice;
+    @Schema(description = "商品售价依据，单位元，沿用原创建流程的商品售价赋值口径，对应li_order_item.goods_price")
+    private BigDecimal goodsPrice;
 
-    @ApiModelProperty(value = "实际金额")
-    private Double flowPrice;
+    @Schema(description = "明细现金实付金额，单位元，礼品卡抵扣在priceDetail成交快照另记")
+    private BigDecimal flowPrice;
 
     /**
      * @see CommentStatusEnum
      */
-    @ApiModelProperty(value = "评论状态:未评论(UNFINISHED),待追评(WAIT_CHASE),评论完成(FINISHED)，")
+    @Schema(description = "评论状态:未评论(UNFINISHED),待追评(WAIT_CHASE),评论完成(FINISHED)，")
     private String commentStatus;
 
     /**
      * @see OrderItemAfterSaleStatusEnum
      */
-    @ApiModelProperty(value = "售后状态")
+    @Schema(description = "售后状态")
     private String afterSaleStatus;
 
-    @ApiModelProperty(value = "价格详情")
+    @Schema(description = "价格详情")
     private String priceDetail;
 
     /**
      * @see OrderComplaintStatusEnum
      */
-    @ApiModelProperty(value = "投诉状态")
+    @Schema(description = "投诉状态")
     private String complainStatus;
 
-    @ApiModelProperty(value = "交易投诉id")
+    @Schema(description = "交易投诉id")
     private String complainId;
 
-    @ApiModelProperty(value = "退货商品数量")
+    @Schema(description = "退货商品数量")
     private Integer returnGoodsNumber;
 
     /**
      * @see cn.lili.modules.order.order.entity.enums.RefundStatusEnum
      */
-    @ApiModelProperty(value = "退款状态")
+    @Schema(description = "退款状态")
     private String isRefund;
 
-    @ApiModelProperty(value = "退款金额")
-    private Double refundPrice;
+    @Schema(description = "已累计退款金额，单位元，对应li_order_item.refund_price，历史null读取为0")
+    private BigDecimal refundPrice;
 
-    @ApiModelProperty(value = "已发货数量")
+    @Schema(description = "已发货数量")
     private Integer deliverNumber;
+
+    /**
+     * 订单详情扩展（不落库）：是否已发卡。
+     * 仅 {@link cn.lili.modules.goods.service.CardKeyService#enrichOrderDetail} 对 E_COUPON 子单填充；
+     * 非 E_COUPON 或未 enrich 时为 null；PENDING/FAILED 为 false；与
+     * {@link #cardKeyFulfillStatus}=DELIVERED 且 {@link #cardKeys} 非空一致。
+     */
+    @TableField(exist = false)
+    @Schema(description = "是否已发卡")
+    private Boolean cardKeyDelivered;
+
+    /**
+     * 订单详情扩展（不落库）：明文卡号/卡密。
+     * DELIVERED 时为非空列表；PENDING/FAILED 为空列表；非 E_COUPON 或未 enrich 时为 null。
+     */
+    @TableField(exist = false)
+    @Schema(description = "卡密列表")
+    private List<CardKeyVO> cardKeys;
+
+    /**
+     * 订单详情扩展（不落库）：卡密履约状态。
+     *
+     * @see cn.lili.modules.goods.entity.enums.CardKeyFulfillStatusEnum
+     */
+    @TableField(exist = false)
+    @Schema(description = "卡密履约状态 PENDING/DELIVERED/FAILED/NOT_APPLICABLE")
+    private String cardKeyFulfillStatus;
+
+    /** 订单详情扩展（不落库）：卡密履约说明；DELIVERED 时通常为 null */
+    @TableField(exist = false)
+    @Schema(description = "卡密履约说明")
+    private String cardKeyFulfillMessage;
 
     public Integer getDeliverNumber() {
         if(deliverNumber == null){
@@ -136,20 +173,30 @@ public class OrderItem extends BaseEntity {
         return deliverNumber;
     }
 
+    @TableField(exist = false)
+    @Schema(description = "剩余待发数量")
+    private Integer remainDeliverNumber;
+
+    public Integer getRemainDeliverNumber() {
+        if (num == null) {
+            return 0;
+        }
+        return num - getDeliverNumber();
+    }
+
     public OrderItem(CartSkuVO cartSkuVO, CartVO cartVO, TradeDTO tradeDTO) {
         String oldId = this.getId();
         BeanUtil.copyProperties(cartSkuVO.getGoodsSku(), this);
-        BeanUtil.copyProperties(cartSkuVO.getPriceDetailDTO(), this);
         BeanUtil.copyProperties(cartSkuVO, this);
+        applyPriceDetail(cartSkuVO.getPriceDetailDTO());
         this.setId(oldId);
         if (cartSkuVO.getPriceDetailDTO().getJoinPromotion() != null && !cartSkuVO.getPriceDetailDTO().getJoinPromotion().isEmpty()) {
             this.setPromotionType(CollUtil.join(cartSkuVO.getPriceDetailDTO().getJoinPromotion().stream().map(PromotionSkuVO::getPromotionType).collect(Collectors.toList()), ","));
             this.setPromotionId(CollUtil.join(cartSkuVO.getPriceDetailDTO().getJoinPromotion().stream().map(PromotionSkuVO::getActivityId).collect(Collectors.toList()), ","));
         }
-        this.setAfterSaleStatus(OrderItemAfterSaleStatusEnum.NEW.name());
+        this.setAfterSaleStatus(tradeDTO.getPickupCardId() == null ? OrderItemAfterSaleStatusEnum.NEW.name() : OrderItemAfterSaleStatusEnum.EXPIRED.name());
         this.setCommentStatus(CommentStatusEnum.NEW.name());
         this.setComplainStatus(OrderComplaintStatusEnum.NEW.name());
-        this.setPriceDetailDTO(cartSkuVO.getPriceDetailDTO());
         this.setOrderSn(cartVO.getSn());
         this.setTradeSn(tradeDTO.getSn());
         this.setImage(cartSkuVO.getGoodsSku().getThumbnail());
@@ -166,6 +213,18 @@ public class OrderItem extends BaseEntity {
 
     }
 
+    /**
+     * 新建商品明细时直接保存十进制成交金额和JSON快照。
+     * 单价及小计仍由购物车字段写入；原商品售价可由创建流程按原口径覆盖，不重算历史明细。
+     *
+     * @param priceDetail 服务端已计算的商品价格，金额单位元，不得为null
+     */
+    public void applyPriceDetail(PriceDetailDTO priceDetail) {
+        this.setGoodsPrice(priceDetail.getGoodsPrice());
+        this.setFlowPrice(priceDetail.getFlowPrice());
+        this.setPriceDetailDTO(priceDetail);
+    }
+
     public String getIsRefund() {
         if (isRefund == null) {
             return RefundStatusEnum.NO_REFUND.name();
@@ -173,19 +232,23 @@ public class OrderItem extends BaseEntity {
         return isRefund;
     }
 
-    public double getRefundPrice() {
+    /**
+     * 读取累计退款金额，旧记录的空值按零处理；保留历史负值，不在读取时修正账务数据。
+     * @return 累计退款金额，单位元
+     */
+    public BigDecimal getRefundPrice() {
         if (refundPrice == null) {
-            return 0;
+            return BigDecimal.ZERO;
         }
         return refundPrice;
     }
 
     public PriceDetailDTO getPriceDetailDTO() {
-        return JSONUtil.toBean(priceDetail, PriceDetailDTO.class);
+        return JSON.parseObject(priceDetail, PriceDetailDTO.class);
     }
 
     public void setPriceDetailDTO(PriceDetailDTO priceDetail) {
-        this.priceDetail = JSONUtil.toJsonStr(priceDetail);
+        this.priceDetail = JSON.toJSONString(priceDetail);
     }
 
     public String getAfterSaleStatus() {

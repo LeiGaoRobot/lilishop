@@ -19,11 +19,12 @@
             <artifactId>framework</artifactId>
             <version>${revision}</version>
         </dependency>
-
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-websocket</artifactId>
+            <groupId>cn.lili</groupId>
+            <artifactId>lilishop-plugin-oss-cloud</artifactId>
+            <version>${revision}</version>
         </dependency>
+
     </dependencies>
 
     <build>
@@ -31,6 +32,17 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <mainClass>cn.lili.ImApiApplication</mainClass>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>build-info</goal>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

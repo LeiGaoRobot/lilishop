@@ -1,197 +1,214 @@
 package cn.lili.modules.wallet.serviceimpl;
 
-
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
-import cn.lili.common.properties.RocketmqCustomProperties;
 import cn.lili.common.security.AuthUser;
 import cn.lili.common.security.context.UserContext;
 import cn.lili.common.utils.CurrencyUtil;
-import cn.lili.common.utils.SnowFlake;
 import cn.lili.common.utils.StringUtils;
 import cn.lili.modules.member.entity.dos.Member;
 import cn.lili.modules.member.service.MemberService;
-import cn.lili.modules.payment.entity.enums.PaymentMethodEnum;
-import cn.lili.modules.payment.kit.CashierSupport;
-import cn.lili.modules.system.entity.dos.Setting;
-import cn.lili.modules.system.entity.dto.WithdrawalSetting;
-import cn.lili.modules.system.entity.enums.SettingEnum;
-import cn.lili.modules.system.service.SettingService;
 import cn.lili.modules.wallet.entity.dos.MemberWallet;
-import cn.lili.modules.wallet.entity.dos.MemberWithdrawApply;
 import cn.lili.modules.wallet.entity.dos.WalletLog;
 import cn.lili.modules.wallet.entity.dto.MemberWalletUpdateDTO;
-import cn.lili.modules.wallet.entity.dto.MemberWithdrawalMessage;
-import cn.lili.modules.wallet.entity.dto.TransferResultDTO;
-import cn.lili.modules.wallet.entity.enums.DepositServiceTypeEnum;
-import cn.lili.modules.wallet.entity.enums.WithdrawStatusEnum;
 import cn.lili.modules.wallet.entity.vo.MemberWalletVO;
+import cn.lili.modules.wallet.event.WalletChangedEvent;
 import cn.lili.modules.wallet.mapper.MemberWalletMapper;
 import cn.lili.modules.wallet.service.MemberWalletService;
-import cn.lili.modules.wallet.service.MemberWithdrawApplyService;
 import cn.lili.modules.wallet.service.WalletLogService;
-import cn.lili.rocketmq.RocketmqSendCallbackBuilder;
-import cn.lili.rocketmq.tags.MemberTagsEnum;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.google.gson.Gson;
-import org.apache.rocketmq.spring.core.RocketMQTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Date;
-
+import java.math.BigDecimal;
 
 /**
- * 会员余额业务层实现
+ * 客户余额业务层实现
+ * 仅维护钱包余额账本、冻结额度、变动流水与支付密码；
+ * 余额变动通知通过领域事件在事务提交后异步投递，提现申请与打款流程由提现申请服务单向编排。
  *
  * @author pikachu
  * @since 2020-02-25 14:10:16
  */
+@Slf4j
 @Service
-public class MemberWalletServiceImpl extends ServiceImpl<MemberWalletMapper, MemberWallet> implements MemberWalletService {
+@RequiredArgsConstructor
+public class MemberWalletServiceImpl implements MemberWalletService {
 
-    @Autowired
-    private RocketMQTemplate rocketMQTemplate;
-
-    @Autowired
-    private RocketmqCustomProperties rocketmqCustomProperties;
-
-    /**
-     * 预存款日志
-     */
-    @Autowired
-    private WalletLogService walletLogService;
-    /**
-     * 设置
-     */
-    @Autowired
-    private SettingService settingService;
-    /**
-     * 会员
-     */
-    @Autowired
-    private MemberService memberService;
-    /**
-     * 会员提现申请
-     */
-    @Autowired
-    private MemberWithdrawApplyService memberWithdrawApplyService;
-    @Autowired
-    private CashierSupport cashierSupport;
+    /** 客户余额存储层 */
+    private final MemberWalletMapper memberWalletMapper;
+    /** 预存款变动日志服务 */
+    private final WalletLogService walletLogService;
+    /** 客户服务 */
+    private final MemberService memberService;
+    /** 领域事件发布器 */
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public MemberWalletVO getMemberWallet(String memberId) {
-        //构建查询条件
         QueryWrapper<MemberWallet> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("member_id", memberId);
-        //执行查询
-        MemberWallet memberWallet = this.getOne(queryWrapper, false);
-        //如果没有钱包，则创建钱包
+        MemberWallet memberWallet = memberWalletMapper.selectOne(queryWrapper, false);
         if (memberWallet == null) {
             memberWallet = this.save(memberId, memberService.getById(memberId).getUsername());
         }
-        //返回查询数据
         return new MemberWalletVO(memberWallet.getMemberWallet(), memberWallet.getMemberFrozenWallet());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Boolean increaseWithdrawal(MemberWalletUpdateDTO memberWalletUpdateDTO) {
-        //检测会员预存款讯息是否存在，如果不存在则新建
+        validateWalletChange(memberWalletUpdateDTO);
         MemberWallet memberWallet = this.checkMemberWallet(memberWalletUpdateDTO.getMemberId());
-        //余额变动
-        memberWallet.setMemberWallet(CurrencyUtil.add(memberWallet.getMemberWallet(), memberWalletUpdateDTO.getMoney()));
-        memberWallet.setMemberFrozenWallet(CurrencyUtil.sub(memberWallet.getMemberFrozenWallet(), memberWalletUpdateDTO.getMoney()));
-        this.updateById(memberWallet);
-        //新增预存款日志
+        //冻结金额原子退回余额，冻结不足时影响行数为 0
+        int rows = memberWalletMapper.releaseFrozenToWallet(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney());
+        if (rows == 0) {
+            throw new ServiceException(ResultCode.WALLET_WITHDRAWAL_FROZEN_AMOUNT_INSUFFICIENT);
+        }
         WalletLog walletLog = new WalletLog(memberWallet.getMemberName(), memberWalletUpdateDTO);
         walletLogService.save(walletLog);
+        eventPublisher.publishEvent(new WalletChangedEvent(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney(), false));
         return true;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Boolean increase(MemberWalletUpdateDTO memberWalletUpdateDTO) {
-        //检测会员预存款讯息是否存在，如果不存在则新建
+        validateWalletChange(memberWalletUpdateDTO);
         MemberWallet memberWallet = this.checkMemberWallet(memberWalletUpdateDTO.getMemberId());
-        //新增预存款
-        memberWallet.setMemberWallet(CurrencyUtil.add(memberWallet.getMemberWallet(), memberWalletUpdateDTO.getMoney()));
-        this.baseMapper.updateById(memberWallet);
-        //新增预存款日志
+        //余额原子增加
+        int rows = memberWalletMapper.increaseWallet(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney());
+        if (rows == 0) {
+            throw new ServiceException(ResultCode.WALLET_NOT_EXIT_ERROR);
+        }
         WalletLog walletLog = new WalletLog(memberWallet.getMemberName(), memberWalletUpdateDTO);
         walletLogService.save(walletLog);
+        eventPublisher.publishEvent(new WalletChangedEvent(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney(), false));
         return true;
     }
-
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Boolean reduce(MemberWalletUpdateDTO memberWalletUpdateDTO) {
-        //检测会员预存款讯息是否存在，如果不存在则新建
+        validateWalletChange(memberWalletUpdateDTO);
         MemberWallet memberWallet = this.checkMemberWallet(memberWalletUpdateDTO.getMemberId());
-        //减少预存款，需要校验 如果不够扣减预存款
-        if (0 > CurrencyUtil.sub(memberWallet.getMemberWallet(), memberWalletUpdateDTO.getMoney())) {
+        //余额原子扣减，影响行数为 0 说明余额不足
+        int rows = memberWalletMapper.reduceWallet(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney());
+        if (rows == 0) {
             return false;
         }
-        memberWallet.setMemberWallet(CurrencyUtil.sub(memberWallet.getMemberWallet(), memberWalletUpdateDTO.getMoney()));
-        //保存记录
-        this.updateById(memberWallet);
-        //新增预存款日志
         WalletLog walletLog = new WalletLog(memberWallet.getMemberName(), memberWalletUpdateDTO, true);
         walletLogService.save(walletLog);
+        eventPublisher.publishEvent(new WalletChangedEvent(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney(), true));
         return true;
     }
-
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Boolean reduceWithdrawal(MemberWalletUpdateDTO memberWalletUpdateDTO) {
-        //检测会员预存款讯息是否存在，如果不存在则新建
+        validateWalletChange(memberWalletUpdateDTO);
         MemberWallet memberWallet = this.checkMemberWallet(memberWalletUpdateDTO.getMemberId());
-        //减少预存款，需要校验 如果不够扣减预存款
-        if (0 > CurrencyUtil.sub(memberWallet.getMemberWallet(), memberWalletUpdateDTO.getMoney())) {
+        //余额原子转入冻结，影响行数为 0 说明余额不足
+        int rows = memberWalletMapper.moveWalletToFrozen(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney());
+        if (rows == 0) {
             throw new ServiceException(ResultCode.WALLET_WITHDRAWAL_INSUFFICIENT);
         }
-        memberWallet.setMemberWallet(CurrencyUtil.sub(memberWallet.getMemberWallet(), memberWalletUpdateDTO.getMoney()));
-        memberWallet.setMemberFrozenWallet(CurrencyUtil.add(memberWallet.getMemberFrozenWallet(), memberWalletUpdateDTO.getMoney()));
-        //修改余额
-        this.updateById(memberWallet);
-        //新增预存款日志
         WalletLog walletLog = new WalletLog(memberWallet.getMemberName(), memberWalletUpdateDTO, true);
         walletLogService.save(walletLog);
+        eventPublisher.publishEvent(new WalletChangedEvent(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney(), true));
         return true;
-
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Boolean reduceFrozen(MemberWalletUpdateDTO memberWalletUpdateDTO) {
-        //检测会员预存款讯息是否存在，如果不存在则新建
+        validateWalletChange(memberWalletUpdateDTO);
         MemberWallet memberWallet = this.checkMemberWallet(memberWalletUpdateDTO.getMemberId());
-        //校验此金额是否超过冻结金额
-        if (0 > CurrencyUtil.sub(memberWallet.getMemberFrozenWallet(), memberWalletUpdateDTO.getMoney())) {
+        //冻结金额原子扣减，影响行数为 0 说明冻结金额不足
+        int rows = memberWalletMapper.reduceFrozenWallet(memberWalletUpdateDTO.getMemberId(), memberWalletUpdateDTO.getMoney());
+        if (rows == 0) {
             throw new ServiceException(ResultCode.WALLET_WITHDRAWAL_FROZEN_AMOUNT_INSUFFICIENT);
         }
-        memberWallet.setMemberFrozenWallet(CurrencyUtil.sub(memberWallet.getMemberFrozenWallet(), memberWalletUpdateDTO.getMoney()));
-        this.updateById(memberWallet);
-        //新增预存款日志
         WalletLog walletLog = new WalletLog(memberWallet.getMemberName(), memberWalletUpdateDTO, true);
         walletLogService.save(walletLog);
         return true;
     }
 
+    @Override
+    public void setMemberWalletPassword(Member member, String password) {
+        String pwd = new BCryptPasswordEncoder().encode(password);
+        QueryWrapper<MemberWallet> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq("member_id", member.getId());
+        MemberWallet memberWallet = memberWalletMapper.selectOne(queryWrapper, false);
+        if (memberWallet != null) {
+            memberWallet.setWalletPassword(pwd);
+            memberWalletMapper.updateById(memberWallet);
+        }
+    }
+
+    @Override
+    public Boolean checkPassword() {
+        AuthUser authUser = UserContext.getCurrentUser();
+        QueryWrapper<MemberWallet> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq("member_id", authUser.getId());
+        MemberWallet wallet = memberWalletMapper.selectOne(queryWrapper, false);
+        return wallet != null && !StringUtils.isEmpty(wallet.getWalletPassword());
+    }
+
+    @Override
+    public MemberWallet getMemberWalletDO(String memberId) {
+        if (StringUtils.isEmpty(memberId)) {
+            return null;
+        }
+        return memberWalletMapper.selectOne(new QueryWrapper<MemberWallet>().eq("member_id", memberId), false);
+    }
+
+    @Override
+    public MemberWallet save(String memberId, String memberName) {
+        MemberWallet memberWallet = memberWalletMapper.selectOne(
+                new QueryWrapper<MemberWallet>().eq("member_id", memberId), false);
+        if (memberWallet != null) {
+            return memberWallet;
+        }
+        memberWallet = new MemberWallet();
+        memberWallet.setMemberId(memberId);
+        memberWallet.setMemberName(memberName);
+        memberWallet.setMemberWallet(BigDecimal.ZERO);
+        memberWallet.setMemberFrozenWallet(BigDecimal.ZERO);
+        memberWalletMapper.insert(memberWallet);
+        return memberWallet;
+    }
+
     /**
-     * 检测会员预存款是否存在，如果不存在则新建
+     * 钱包变动只接受正数且可精确表示到分的金额，避免负数反向扣款或数据库隐式舍入。
      *
-     * @param memberId 会员id
+     * @param change 钱包变动参数，金额单位元
+     * @throws ServiceException 金额为空、非正数或存在分以下余数
+     */
+    private void validateWalletChange(MemberWalletUpdateDTO change) {
+        if (change == null || change.getMoney() == null || change.getMoney().signum() <= 0) {
+            throw new ServiceException(ResultCode.PARAMS_ERROR, "钱包变动金额必须为正数");
+        }
+        try {
+            change.setMoney(CurrencyUtil.requireMoney(change.getMoney()));
+        } catch (ArithmeticException e) {
+            throw new ServiceException(ResultCode.PARAMS_ERROR, "钱包变动金额最多支持两位小数");
+        }
+    }
+
+    /**
+     * 检测客户预存款是否存在，如果不存在则新建
+     *
+     * @param memberId 客户id
+     * @return 客户预存款记录
      */
     private MemberWallet checkMemberWallet(String memberId) {
-        //获取会员预存款信息
-        MemberWallet memberWallet = this.getOne(new QueryWrapper<MemberWallet>().eq("member_id", memberId), false);
-        //如果会员预存款信息不存在则同步重新建立预存款信息
+        MemberWallet memberWallet = memberWalletMapper.selectOne(
+                new QueryWrapper<MemberWallet>().eq("member_id", memberId), false);
         if (memberWallet == null) {
             Member member = memberService.getById(memberId);
             if (member != null) {
@@ -202,151 +219,4 @@ public class MemberWalletServiceImpl extends ServiceImpl<MemberWalletMapper, Mem
         }
         return memberWallet;
     }
-
-    @Override
-    public void setMemberWalletPassword(Member member, String password) {
-        //对密码进行加密
-        String pwd = new BCryptPasswordEncoder().encode(password);
-        //校验会员预存款是否存在
-        QueryWrapper<MemberWallet> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq("member_id", member.getId());
-        MemberWallet memberWallet = this.getOne(queryWrapper);
-        //如果 预存款信息不为空 执行设置密码
-        if (memberWallet != null) {
-            memberWallet.setWalletPassword(pwd);
-            this.updateById(memberWallet);
-        }
-    }
-
-
-    @Override
-    public Boolean checkPassword() {
-        //获取当前登录会员
-        AuthUser authUser = UserContext.getCurrentUser();
-        //构建查询条件
-        QueryWrapper<MemberWallet> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq("member_id", authUser.getId());
-        MemberWallet wallet = this.getOne(queryWrapper);
-        return wallet != null && !StringUtils.isEmpty(wallet.getWalletPassword());
-    }
-
-    @Override
-    public MemberWallet save(String memberId, String memberName) {
-        //获取会员预存款信息
-        MemberWallet memberWallet = this.getOne(new QueryWrapper<MemberWallet>().eq("member_id", memberId));
-        if (memberWallet != null) {
-            return memberWallet;
-        }
-        memberWallet = new MemberWallet();
-        memberWallet.setMemberId(memberId);
-        memberWallet.setMemberName(memberName);
-        memberWallet.setMemberWallet(0D);
-        memberWallet.setMemberFrozenWallet(0D);
-        this.save(memberWallet);
-        return memberWallet;
-    }
-
-    /**
-     * 提现方法
-     * 1、提现申请冻结用户的余额。
-     * 2、判断是否需要平台审核。不需要审核则直接调用第三方提现，需要审核则审核通过后调用第三方提现
-     *
-     * @param price 提现金额
-     * @return
-     */
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public Boolean applyWithdrawal(Double price, String realName, String connectNumber) {
-
-        if (price == null || price <= 0 || price > 1000000) {
-            throw new ServiceException(ResultCode.WALLET_WITHDRAWAL_AMOUNT_ERROR);
-        }
-        AuthUser authUser = UserContext.getCurrentUser();
-
-        //校验金额是否满足提现，因为是从余额扣减，所以校验的是余额
-        MemberWalletVO memberWalletVO = this.getMemberWallet(authUser.getId());
-        if (memberWalletVO.getMemberWallet() < price) {
-            throw new ServiceException(ResultCode.WALLET_WITHDRAWAL_INSUFFICIENT);
-        }
-        //获取提现设置
-        Setting setting = settingService.get(SettingEnum.WITHDRAWAL_SETTING.name());
-        WithdrawalSetting withdrawalSetting = new Gson().fromJson(setting.getSettingValue(), WithdrawalSetting.class);
-
-        //判断金额是否小于最低提现金额
-        if (price < withdrawalSetting.getMinPrice()) {
-            throw new ServiceException(ResultCode.WALLET_APPLY_MIN_PRICE_ERROR.message());
-        }
-
-        //构建审核参数
-        MemberWithdrawApply memberWithdrawApply = new MemberWithdrawApply();
-        memberWithdrawApply.setMemberId(authUser.getId());
-        memberWithdrawApply.setMemberName(authUser.getNickName());
-        memberWithdrawApply.setApplyMoney(price);
-        memberWithdrawApply.setRealName(realName);
-        memberWithdrawApply.setConnectNumber(connectNumber);
-
-        //判断提现是否需要审核
-        if (withdrawalSetting.getApply()) {
-            memberWithdrawApply.setApplyStatus(WithdrawStatusEnum.APPLY.name());
-        } else {
-            memberWithdrawApply.setApplyStatus(WithdrawStatusEnum.VIA_AUDITING.name());
-        }
-
-        memberWithdrawApply.setSn("W" + SnowFlake.getId());
-
-        //添加提现申请记录
-        memberWithdrawApplyService.save(memberWithdrawApply);
-
-        //扣减余额到冻结金额
-        this.reduceWithdrawal(new MemberWalletUpdateDTO(price, authUser.getId(), "提现金额已冻结", DepositServiceTypeEnum.WALLET_WITHDRAWAL.name()));
-
-        //发送余额提现申请消息
-        MemberWithdrawalMessage memberWithdrawalMessage = new MemberWithdrawalMessage();
-        memberWithdrawalMessage.setMemberWithdrawApplyId(memberWithdrawApply.getId());
-        memberWithdrawalMessage.setStatus(memberWithdrawApply.getApplyStatus());
-        memberWithdrawalMessage.setMemberId(authUser.getId());
-        memberWithdrawalMessage.setPrice(price);
-        String destination = rocketmqCustomProperties.getMemberTopic() + ":" + MemberTagsEnum.MEMBER_WITHDRAWAL.name();
-        rocketMQTemplate.asyncSend(destination, memberWithdrawalMessage, RocketmqSendCallbackBuilder.commonCallback());
-
-        return true;
-    }
-
-    @Override
-    public void withdrawal(String withdrawApplyId) {
-        MemberWithdrawApply memberWithdrawApply = memberWithdrawApplyService.getById(withdrawApplyId);
-        memberWithdrawApply.setInspectTime(new Date());
-        //获取提现设置
-        Setting setting = settingService.get(SettingEnum.WITHDRAWAL_SETTING.name());
-        WithdrawalSetting withdrawalSetting = new Gson().fromJson(setting.getSettingValue(), WithdrawalSetting.class);
-
-        //调用提现方法
-        TransferResultDTO transferResultDTO = "WECHAT".equals(withdrawalSetting.getType()) ?
-                cashierSupport.transfer(PaymentMethodEnum.WECHAT, memberWithdrawApply) : cashierSupport.transfer(PaymentMethodEnum.ALIPAY,
-                memberWithdrawApply);
-
-        //成功则扣减冻结金额
-        //失败则恢复冻结金额
-
-        if (transferResultDTO.getResult()) {
-            memberWithdrawApply.setApplyStatus(WithdrawStatusEnum.SUCCESS.name());
-        } else {
-            memberWithdrawApply.setApplyStatus(WithdrawStatusEnum.ERROR.name());
-            memberWithdrawApply.setErrorMessage(transferResultDTO.getResponse());
-        }
-        //修改提现申请
-        this.memberWithdrawApplyService.updateById(memberWithdrawApply);
-
-        //发送余额提现申请消息
-        MemberWithdrawalMessage memberWithdrawalMessage = new MemberWithdrawalMessage();
-        memberWithdrawalMessage.setMemberWithdrawApplyId(memberWithdrawApply.getId());
-        memberWithdrawalMessage.setStatus(memberWithdrawApply.getApplyStatus());
-        memberWithdrawalMessage.setMemberId(memberWithdrawApply.getMemberId());
-        memberWithdrawalMessage.setPrice(memberWithdrawApply.getApplyMoney());
-        memberWithdrawalMessage.setStatus(memberWithdrawApply.getApplyStatus());
-
-        String destination = rocketmqCustomProperties.getMemberTopic() + ":" + MemberTagsEnum.MEMBER_WITHDRAWAL.name();
-        rocketMQTemplate.asyncSend(destination, memberWithdrawalMessage, RocketmqSendCallbackBuilder.commonCallback());
-    }
-
 }

@@ -1,7 +1,10 @@
 package cn.lili.modules.payment.kit.plugin.wechat;
 
+import java.math.BigDecimal;
+
+import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.json.JSONUtil;
-import cn.lili.cache.Cache;
+import cn.lili.common.context.ThreadContextHolder;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.enums.ResultUtil;
 import cn.lili.common.exception.ServiceException;
@@ -20,61 +23,44 @@ import cn.lili.modules.payment.entity.RefundLog;
 import cn.lili.modules.payment.entity.enums.PaymentMethodEnum;
 import cn.lili.modules.payment.kit.CashierSupport;
 import cn.lili.modules.payment.kit.Payment;
-import cn.lili.modules.payment.kit.core.enums.SignType;
 import cn.lili.modules.payment.kit.core.kit.HttpKit;
 import cn.lili.modules.payment.kit.core.kit.IpKit;
-import cn.lili.modules.payment.kit.core.kit.WxPayKit;
 import cn.lili.modules.payment.kit.core.utils.DateTimeZoneUtil;
 import cn.lili.modules.payment.kit.dto.PayParam;
+import cn.lili.modules.payment.kit.dto.PaymentQueryResult;
 import cn.lili.modules.payment.kit.dto.PaymentSuccessParams;
 import cn.lili.modules.payment.kit.params.dto.CashierParam;
 import cn.lili.modules.payment.service.PaymentService;
-import cn.lili.modules.payment.service.RefundLogService;
-import cn.lili.modules.system.entity.dos.Setting;
-import cn.lili.modules.system.entity.dto.WithdrawalSetting;
-import cn.lili.modules.system.entity.dto.connect.WechatConnectSetting;
-import cn.lili.modules.system.entity.dto.connect.dto.WechatConnectSettingItem;
 import cn.lili.modules.system.entity.dto.payment.WechatPaymentSetting;
-import cn.lili.modules.system.entity.enums.SettingEnum;
-import cn.lili.modules.system.service.SettingService;
 import cn.lili.modules.wallet.entity.dos.MemberWithdrawApply;
 import cn.lili.modules.wallet.entity.dto.TransferResultDTO;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.google.gson.Gson;
+import cn.lili.common.utils.JsonUtil;
 import com.wechat.pay.java.core.Config;
-import com.wechat.pay.java.core.RSAAutoCertificateConfig;
-import com.wechat.pay.java.core.RSAPublicKeyConfig;
 import com.wechat.pay.java.core.exception.ValidationException;
 import com.wechat.pay.java.core.notification.NotificationConfig;
 import com.wechat.pay.java.core.notification.NotificationParser;
 import com.wechat.pay.java.core.notification.RequestParam;
-import com.wechat.pay.java.service.payments.app.AppService;
+import com.wechat.pay.java.service.payments.app.AppServiceExtension;
 import com.wechat.pay.java.service.payments.h5.H5Service;
 import com.wechat.pay.java.service.payments.h5.model.H5Info;
 import com.wechat.pay.java.service.payments.h5.model.SceneInfo;
-import com.wechat.pay.java.service.payments.jsapi.JsapiService;
+import com.wechat.pay.java.service.payments.jsapi.JsapiServiceExtension;
 import com.wechat.pay.java.service.payments.model.Transaction;
 import com.wechat.pay.java.service.payments.nativepay.NativePayService;
 import com.wechat.pay.java.service.payments.nativepay.model.Amount;
 import com.wechat.pay.java.service.payments.nativepay.model.PrepayRequest;
 import com.wechat.pay.java.service.payments.nativepay.model.PrepayResponse;
-import com.wechat.pay.java.service.refund.RefundService;
-import com.wechat.pay.java.service.refund.model.AmountReq;
-import com.wechat.pay.java.service.refund.model.CreateRequest;
-import com.wechat.pay.java.service.refund.model.Refund;
-import com.wechat.pay.java.service.transferbatch.TransferBatchService;
-import com.wechat.pay.java.service.transferbatch.model.InitiateBatchTransferRequest;
-import com.wechat.pay.java.service.transferbatch.model.InitiateBatchTransferResponse;
-import com.wechat.pay.java.service.transferbatch.model.TransferDetailInput;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -86,100 +72,57 @@ import java.util.Map;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class WechatPlugin implements Payment {
 
-    /**
-     * 收银台
-     */
-    @Autowired
-    private CashierSupport cashierSupport;
-    /**
-     * 支付日志
-     */
-    @Autowired
-    private PaymentService paymentService;
-    /**
-     * 缓存
-     */
-    @Autowired
-    private Cache<String> cache;
-    /**
-     * 退款日志
-     */
-    @Autowired
-    private RefundLogService refundLogService;
-    /**
-     * 配置
-     */
-    @Autowired
-    private SettingService settingService;
-    /**
-     * 联合登陆
-     */
-    @Autowired
-    private ConnectService connectService;
-    /**
-     * 联合登陆
-     */
-    @Autowired
-    private OrderService orderService;
-
+    /** 收银台支撑服务 */
+    private final CashierSupport cashierSupport;
+    /** 支付服务 */
+    private final PaymentService paymentService;
+    /** 联合登录服务 */
+    private final ConnectService connectService;
+    /** 订单服务 */
+    private final OrderService orderService;
+    /** 微信支付配置支撑 */
+    private final WechatConfigSupport wechatConfigSupport;
+    /** 微信提现转账支撑 */
+    private final WechatTransferSupport wechatTransferSupport;
+    /** 微信退款支撑 */
+    private final WechatRefundSupport wechatRefundSupport;
+    /** 微信查单与关单支撑 */
+    private final WechatOrderQuerySupport wechatOrderQuerySupport;
 
     @Override
     public ResultMessage<Object> h5pay(HttpServletRequest request, HttpServletResponse response1, PayParam payParam) {
-
         try {
-            CashierParam cashierParam = cashierSupport.cashierParam(payParam);
+            WechatPrepayContext ctx = buildPrepayContext(payParam);
+            String appid = ctx.getSetting().getH5AppId();
+            if (appid == null) {
+                throw new ServiceException(ResultCode.WECHAT_PAYMENT_NOT_SETTING);
+            }
 
-            //支付参数准备
             SceneInfo sceneInfo = new SceneInfo();
             sceneInfo.setPayerClientIp(IpKit.getRealIp(request));
             H5Info h5Info = new H5Info();
             h5Info.setType("WAP");
             sceneInfo.setH5Info(h5Info);
 
-            //支付金额
-            Integer fen = CurrencyUtil.fen(cashierParam.getPrice());
-            //第三方付款订单
-            String outOrderNo = SnowFlake.getIdStr();
-            //过期时间
-            String timeExpire = DateTimeZoneUtil.dateToTimeZone(System.currentTimeMillis() + 1000 * 60 * 3);
-
-            //回传数据
-            String attach = java.net.URLEncoder.encode(JSONUtil.toJsonStr(payParam), StandardCharsets.UTF_8.name());
-
-
-            WechatPaymentSetting setting = wechatPaymentSetting();
-            String appid = setting.getH5AppId();
-            if (appid == null) {
-                throw new ServiceException(ResultCode.WECHAT_PAYMENT_NOT_SETTING);
-            }
-
-            Config config = null;
-            if ("CERT".equals(setting.getPublicType())) {
-                config = this.getCertificateConfig(setting);
-            } else {
-                config = this.getPublicKeyConfig(setting);
-            }
-            // 构建service
-            H5Service service = new H5Service.Builder().config(config).build();
-
+            H5Service service = new H5Service.Builder().config(ctx.getConfig()).build();
             com.wechat.pay.java.service.payments.h5.model.PrepayRequest prepayRequest = new com.wechat.pay.java.service.payments.h5.model.PrepayRequest();
             com.wechat.pay.java.service.payments.h5.model.Amount amount = new com.wechat.pay.java.service.payments.h5.model.Amount();
-            amount.setTotal(fen);
+            amount.setTotal(ctx.getFen());
             prepayRequest.setAmount(amount);
             prepayRequest.setAppid(appid);
-            prepayRequest.setMchid(setting.getMchId());
-            prepayRequest.setDescription(cashierParam.getDetail());
-            prepayRequest.setNotifyUrl(notifyUrl(wechatPaymentSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
-            prepayRequest.setAttach(attach);
-            prepayRequest.setTimeExpire(timeExpire);
-            prepayRequest.setOutTradeNo(outOrderNo);
+            prepayRequest.setMchid(ctx.getSetting().getMchId());
+            prepayRequest.setDescription(ctx.getCashierParam().getDetail());
+            prepayRequest.setNotifyUrl(notifyUrl(ctx.getSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
+            prepayRequest.setAttach(ctx.getAttach());
+            prepayRequest.setTimeExpire(ctx.getTimeExpire());
+            prepayRequest.setOutTradeNo(ctx.getOutOrderNo());
             prepayRequest.setSceneInfo(sceneInfo);
-            // 调用下单方法，得到应答
-            com.wechat.pay.java.service.payments.h5.model.PrepayResponse response = service.prepay(prepayRequest);
-            updateOrderPayNo(payParam, outOrderNo);
 
+            com.wechat.pay.java.service.payments.h5.model.PrepayResponse response = service.prepay(prepayRequest);
+            updateOrderPayNo(payParam, ctx.getOutOrderNo());
             return ResultUtil.data(response.getH5Url());
         } catch (Exception e) {
             log.error("微信H5支付错误", e);
@@ -189,63 +132,44 @@ public class WechatPlugin implements Payment {
 
     @Override
     public ResultMessage<Object> jsApiPay(HttpServletRequest request, PayParam payParam) {
-
         try {
             Connect connect = connectService.queryConnect(
-                    ConnectQueryDTO.builder().userId(UserContext.getCurrentUser().getId()).unionType(SourceEnum.WECHAT_OFFIACCOUNT_OPEN_ID.name()).build()
+                    ConnectQueryDTO.builder()
+                            .userId(UserContext.getCurrentUser().getId())
+                            .unionType(SourceEnum.WECHAT_OFFIACCOUNT_OPEN_ID.name())
+                            .build()
             );
             if (connect == null) {
                 return null;
             }
 
-
-            CashierParam cashierParam = cashierSupport.cashierParam(payParam);
-
-            //支付金额
-            Integer fen = CurrencyUtil.fen(cashierParam.getPrice());
-            //第三方付款订单
-            String outOrderNo = SnowFlake.getIdStr();
-            //过期时间
-            String timeExpire = DateTimeZoneUtil.dateToTimeZone(System.currentTimeMillis() + 1000 * 60 * 3);
-
-            // 将 Hutool URLEncoder 替换为标准库
-            String attach = java.net.URLEncoder.encode(JSONUtil.toJsonStr(payParam), StandardCharsets.UTF_8.name());
-
-            WechatPaymentSetting setting = wechatPaymentSetting();
-            String appid = setting.getJsapiAppId();
+            WechatPrepayContext ctx = buildPrepayContext(payParam);
+            String appid = ctx.getSetting().getJsapiAppId();
             if (appid == null) {
                 throw new ServiceException(ResultCode.WECHAT_PAYMENT_NOT_SETTING);
             }
 
-            Config config = null;
-            if ("CERT".equals(setting.getPublicType())) {
-                config = this.getCertificateConfig(setting);
-            } else {
-                config = this.getPublicKeyConfig(setting);
-            }
-            // 构建service
-            JsapiService service = new JsapiService.Builder().config(config).build();
-
+            JsapiServiceExtension service = new JsapiServiceExtension.Builder().config(ctx.getConfig()).build();
             com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest prepayRequest = new com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest();
             com.wechat.pay.java.service.payments.jsapi.model.Amount amount = new com.wechat.pay.java.service.payments.jsapi.model.Amount();
-
             com.wechat.pay.java.service.payments.jsapi.model.Payer payer = new com.wechat.pay.java.service.payments.jsapi.model.Payer();
             payer.setOpenid(connect.getUnionId());
-            amount.setTotal(fen);
+            amount.setTotal(ctx.getFen());
             prepayRequest.setAmount(amount);
             prepayRequest.setAppid(appid);
-            prepayRequest.setMchid(setting.getMchId());
-            prepayRequest.setDescription(cashierParam.getDetail());
-            prepayRequest.setNotifyUrl(notifyUrl(wechatPaymentSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
-            prepayRequest.setAttach(attach);
-            prepayRequest.setTimeExpire(timeExpire);
-            prepayRequest.setOutTradeNo(outOrderNo);
+            prepayRequest.setMchid(ctx.getSetting().getMchId());
+            prepayRequest.setDescription(ctx.getCashierParam().getDetail());
+            prepayRequest.setNotifyUrl(notifyUrl(ctx.getSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
+            prepayRequest.setAttach(ctx.getAttach());
+            prepayRequest.setTimeExpire(ctx.getTimeExpire());
+            prepayRequest.setOutTradeNo(ctx.getOutOrderNo());
             prepayRequest.setPayer(payer);
-            // 调用下单方法，得到应答
-            com.wechat.pay.java.service.payments.jsapi.model.PrepayResponse response = service.prepay(prepayRequest);
-            updateOrderPayNo(payParam, outOrderNo);
 
-            Map<String, String> map = WxPayKit.jsApiCreateSign(appid, response.getPrepayId(), setting.getApiclientKey());
+            com.wechat.pay.java.service.payments.jsapi.model.PrepayWithRequestPaymentResponse response =
+                    service.prepayWithRequestPayment(prepayRequest);
+            updateOrderPayNo(payParam, ctx.getOutOrderNo());
+
+            Map<String, String> map = WechatRequestPaymentParamConverter.fromJsapiResponse(response);
             log.info("唤起支付参数:{}", map);
             return ResultUtil.data(map);
         } catch (Exception e) {
@@ -256,58 +180,31 @@ public class WechatPlugin implements Payment {
 
     @Override
     public ResultMessage<Object> appPay(HttpServletRequest request, PayParam payParam) {
-
         try {
-
-            CashierParam cashierParam = cashierSupport.cashierParam(payParam);
-
-            //支付金额
-            Integer fen = CurrencyUtil.fen(cashierParam.getPrice());
-            //第三方付款订单
-            String outOrderNo = SnowFlake.getIdStr();
-            //过期时间
-            String timeExpire = DateTimeZoneUtil.dateToTimeZone(System.currentTimeMillis() + 1000 * 60 * 3);
-
-            // 将 Hutool URLEncoder 替换为标准库
-            String attach = java.net.URLEncoder.encode(JSONUtil.toJsonStr(payParam), StandardCharsets.UTF_8.name());
-
-            WechatPaymentSetting setting = wechatPaymentSetting();
-            String appid = setting.getJsapiAppId();
+            WechatPrepayContext ctx = buildPrepayContext(payParam);
+            String appid = ctx.getSetting().getAppAppId();
             if (appid == null) {
                 throw new ServiceException(ResultCode.WECHAT_PAYMENT_NOT_SETTING);
             }
 
-            Config config = null;
-            if ("CERT".equals(setting.getPublicType())) {
-                config = this.getCertificateConfig(setting);
-            } else {
-                config = this.getPublicKeyConfig(setting);
-            }
-            // 构建service
-            AppService service = new AppService.Builder().config(config).build();
-
+            AppServiceExtension service = new AppServiceExtension.Builder().config(ctx.getConfig()).build();
             com.wechat.pay.java.service.payments.app.model.PrepayRequest prepayRequest = new com.wechat.pay.java.service.payments.app.model.PrepayRequest();
             com.wechat.pay.java.service.payments.app.model.Amount amount = new com.wechat.pay.java.service.payments.app.model.Amount();
-            amount.setTotal(fen);
+            amount.setTotal(ctx.getFen());
             prepayRequest.setAmount(amount);
             prepayRequest.setAppid(appid);
-            prepayRequest.setMchid(setting.getMchId());
-            prepayRequest.setDescription(cashierParam.getDetail());
-            prepayRequest.setNotifyUrl(notifyUrl(wechatPaymentSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
-            prepayRequest.setAttach(attach);
-            prepayRequest.setTimeExpire(timeExpire);
-            prepayRequest.setOutTradeNo(outOrderNo);
+            prepayRequest.setMchid(ctx.getSetting().getMchId());
+            prepayRequest.setDescription(ctx.getCashierParam().getDetail());
+            prepayRequest.setNotifyUrl(notifyUrl(ctx.getSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
+            prepayRequest.setAttach(ctx.getAttach());
+            prepayRequest.setTimeExpire(ctx.getTimeExpire());
+            prepayRequest.setOutTradeNo(ctx.getOutOrderNo());
 
-            // 调用下单方法，得到应答
-            com.wechat.pay.java.service.payments.app.model.PrepayResponse response = service.prepay(prepayRequest);
-            updateOrderPayNo(payParam, outOrderNo);
-            Map<String, String> map = WxPayKit.appPrepayIdCreateSign(appid,
-                    setting.getMchId(),
-                    response.getPrepayId(),
-                    setting.getApiclientKey(), SignType.MD5);
+            com.wechat.pay.java.service.payments.app.model.PrepayWithRequestPaymentResponse response =
+                    service.prepayWithRequestPayment(prepayRequest);
+            updateOrderPayNo(payParam, ctx.getOutOrderNo());
+            Map<String, String> map = WechatRequestPaymentParamConverter.fromAppResponse(response);
             log.info("唤起支付参数:{}", map);
-            //修改付款单号
-            updateOrderPayNo(payParam, outOrderNo);
             return ResultUtil.data(map);
         } catch (Exception e) {
             log.error("支付异常", e);
@@ -317,54 +214,29 @@ public class WechatPlugin implements Payment {
 
     @Override
     public ResultMessage<Object> nativePay(HttpServletRequest request, PayParam payParam) {
-
         try {
-
-            CashierParam cashierParam = cashierSupport.cashierParam(payParam);
-
-            //支付金额
-            Integer fen = CurrencyUtil.fen(cashierParam.getPrice());
-            //第三方付款订单
-            String outOrderNo = SnowFlake.getIdStr();
-            //过期时间
-            String timeExpire = DateTimeZoneUtil.dateToTimeZone(System.currentTimeMillis() + 1000 * 60 * 3);
-
-            // 将 Hutool URLEncoder 替换为标准库
-            String attach = java.net.URLEncoder.encode(JSONUtil.toJsonStr(payParam), StandardCharsets.UTF_8.name());
-
-            WechatPaymentSetting setting = wechatPaymentSetting();
-
-            String appid = setting.getNativeAppId();
+            WechatPrepayContext ctx = buildPrepayContext(payParam);
+            String appid = ctx.getSetting().getNativeAppId();
             if (appid == null) {
                 throw new ServiceException(ResultCode.WECHAT_PAYMENT_NOT_SETTING);
             }
 
-            Config config = null;
-            if ("CERT".equals(setting.getPublicType())) {
-                config = this.getCertificateConfig(setting);
-            } else {
-                config = this.getPublicKeyConfig(setting);
-            }
-            // 构建service
-            NativePayService service = new NativePayService.Builder().config(config).build();
-
+            NativePayService service = new NativePayService.Builder().config(ctx.getConfig()).build();
             PrepayRequest prepayRequest = new PrepayRequest();
             Amount amount = new Amount();
-            amount.setTotal(fen);
+            amount.setTotal(ctx.getFen());
             prepayRequest.setAmount(amount);
             prepayRequest.setAppid(appid);
-            prepayRequest.setMchid(setting.getMchId());
-            prepayRequest.setDescription(cashierParam.getDetail());
-            prepayRequest.setNotifyUrl(notifyUrl(wechatPaymentSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
-            prepayRequest.setAttach(attach);
-            prepayRequest.setTimeExpire(timeExpire);
-            prepayRequest.setOutTradeNo(outOrderNo);
+            prepayRequest.setMchid(ctx.getSetting().getMchId());
+            prepayRequest.setDescription(ctx.getCashierParam().getDetail());
+            prepayRequest.setNotifyUrl(notifyUrl(ctx.getSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
+            prepayRequest.setAttach(ctx.getAttach());
+            prepayRequest.setTimeExpire(ctx.getTimeExpire());
+            prepayRequest.setOutTradeNo(ctx.getOutOrderNo());
 
-            // 调用下单方法，得到应答
             PrepayResponse response = service.prepay(prepayRequest);
-            updateOrderPayNo(payParam, outOrderNo);
+            updateOrderPayNo(payParam, ctx.getOutOrderNo());
             return ResultUtil.data(response.getCodeUrl());
-
         } catch (ServiceException e) {
             log.error("支付异常", e);
             throw new ServiceException(ResultCode.PAY_ERROR);
@@ -372,78 +244,55 @@ public class WechatPlugin implements Payment {
             log.error("支付异常", e);
             throw new ServiceException(ResultCode.PAY_ERROR);
         }
-
     }
 
     @Override
     public ResultMessage<Object> mpPay(HttpServletRequest request, PayParam payParam) {
-
         try {
             Connect connect = connectService.queryConnect(
-                    ConnectQueryDTO.builder().userId(UserContext.getCurrentUser().getId()).unionType(SourceEnum.WECHAT_MP_OPEN_ID.name()).build()
+                    ConnectQueryDTO.builder()
+                            .userId(UserContext.getCurrentUser().getId())
+                            .unionType(SourceEnum.WECHAT_MP_OPEN_ID.name())
+                            .build()
             );
             if (connect == null) {
                 return null;
             }
 
-            com.wechat.pay.java.service.payments.jsapi.model.Payer payer = new com.wechat.pay.java.service.payments.jsapi.model.Payer();
-            payer.setOpenid(connect.getUnionId());
-
-            CashierParam cashierParam = cashierSupport.cashierParam(payParam);
-
-            //支付金额
-            Integer fen = CurrencyUtil.fen(cashierParam.getPrice());
-            //第三方付款订单
-            String outOrderNo = SnowFlake.getIdStr();
-            //过期时间
-            String timeExpire = DateTimeZoneUtil.dateToTimeZone(System.currentTimeMillis() + 1000 * 60 * 3);
-
-            //微信小程序，appid 需要单独获取，这里读取了联合登陆配置的appid ，实际场景小程序自动登录，所以这个appid是最为保险的做法
-            //如果有2开需求，这里需要调整，修改这个appid的获取途径即可
-            String appid = wechatPaymentSetting().getMpAppId();
+            WechatPrepayContext ctx = buildPrepayContext(payParam);
+            String appid = ctx.getSetting().getMpAppId();
             if (StringUtils.isEmpty(appid)) {
                 throw new ServiceException(ResultCode.WECHAT_PAYMENT_NOT_SETTING);
             }
-            // 将 Hutool URLEncoder 替换为标准库
-            String attach = java.net.URLEncoder.encode(JSONUtil.toJsonStr(payParam), StandardCharsets.UTF_8.name());
 
-            WechatPaymentSetting setting = wechatPaymentSetting();
+            com.wechat.pay.java.service.payments.jsapi.model.Payer payer = new com.wechat.pay.java.service.payments.jsapi.model.Payer();
+            payer.setOpenid(connect.getUnionId());
 
-            Config config = null;
-            if ("CERT".equals(setting.getPublicType())) {
-                config = this.getCertificateConfig(setting);
-            } else {
-                config = this.getPublicKeyConfig(setting);
-            }
-            // 构建service
-            JsapiService service = new JsapiService.Builder().config(config).build();
-
+            JsapiServiceExtension service = new JsapiServiceExtension.Builder().config(ctx.getConfig()).build();
             com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest prepayRequest = new com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest();
             com.wechat.pay.java.service.payments.jsapi.model.Amount amount = new com.wechat.pay.java.service.payments.jsapi.model.Amount();
-            amount.setTotal(fen);
+            amount.setTotal(ctx.getFen());
             prepayRequest.setAmount(amount);
             prepayRequest.setAppid(appid);
-            prepayRequest.setMchid(setting.getMchId());
-            prepayRequest.setDescription(cashierParam.getDetail());
-            prepayRequest.setNotifyUrl(notifyUrl(wechatPaymentSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
-            prepayRequest.setAttach(attach);
-            prepayRequest.setTimeExpire(timeExpire);
-            prepayRequest.setOutTradeNo(outOrderNo);
+            prepayRequest.setMchid(ctx.getSetting().getMchId());
+            prepayRequest.setDescription(ctx.getCashierParam().getDetail());
+            prepayRequest.setNotifyUrl(notifyUrl(ctx.getSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
+            prepayRequest.setAttach(ctx.getAttach());
+            prepayRequest.setTimeExpire(ctx.getTimeExpire());
+            prepayRequest.setOutTradeNo(ctx.getOutOrderNo());
             prepayRequest.setPayer(payer);
-            // 调用下单方法，得到应答
-            com.wechat.pay.java.service.payments.jsapi.model.PrepayResponse response = service.prepay(prepayRequest);
-            updateOrderPayNo(payParam, outOrderNo);
 
-            Map<String, String> map = WxPayKit.jsApiCreateSign(appid, response.getPrepayId(), setting.getApiclientKey());
+            com.wechat.pay.java.service.payments.jsapi.model.PrepayWithRequestPaymentResponse response =
+                    service.prepayWithRequestPayment(prepayRequest);
+            updateOrderPayNo(payParam, ctx.getOutOrderNo());
+
+            Map<String, String> map = WechatRequestPaymentParamConverter.fromJsapiResponse(response);
             log.info("唤起支付参数:{}", map);
-
             return ResultUtil.data(map);
-
         } catch (Exception e) {
             log.error("支付异常", e);
             throw new ServiceException(ResultCode.PAY_ERROR);
         }
-
     }
 
     @Override
@@ -457,110 +306,73 @@ public class WechatPlugin implements Payment {
 
     @Override
     public void notify(HttpServletRequest request) {
+        notify(request, ThreadContextHolder.getHttpResponse());
+    }
+
+    @Override
+    public void notify(HttpServletRequest request, HttpServletResponse response) {
         try {
             verifyNotify(request);
+            if (response != null) {
+                response.setStatus(HttpServletResponse.SC_OK);
+                response.setContentType("application/json;charset=UTF-8");
+                Map<String, String> result = new HashMap<>(4);
+                result.put("code", "SUCCESS");
+                result.put("message", "成功");
+                response.getWriter().write(JsonUtil.toJson(result));
+                response.getWriter().flush();
+            }
+        } catch (ValidationException e) {
+            log.error("微信支付通知验签失败", e);
+            if (response != null) {
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                response.setContentType("application/json;charset=UTF-8");
+                Map<String, String> result = new HashMap<>(4);
+                result.put("code", "FAIL");
+                result.put("message", "签名验证失败");
+                try {
+                    response.getWriter().write(JsonUtil.toJson(result));
+                    response.getWriter().flush();
+                } catch (Exception writeEx) {
+                    log.error("微信支付响应写入异常", writeEx);
+                }
+            }
         } catch (Exception e) {
-            log.error("支付异常", e);
+            log.error("微信支付通知处理异常", e);
+            if (response != null) {
+                response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                response.setContentType("application/json;charset=UTF-8");
+                Map<String, String> result = new HashMap<>(4);
+                result.put("code", "FAIL");
+                result.put("message", e.getMessage() != null ? e.getMessage() : "系统异常");
+                try {
+                    response.getWriter().write(JsonUtil.toJson(result));
+                    response.getWriter().flush();
+                } catch (Exception writeEx) {
+                    log.error("微信支付响应写入异常", writeEx);
+                }
+            }
         }
     }
 
-    /**
-     * 微信提现
-     * 文档地址：https://pay.weixin.qq.com/docs/merchant/apis/batch-transfer-to-balance/transfer-batch/initiate-batch-transfer.html
-     *
-     * @param memberWithdrawApply 会员提现申请
-     */
+    @Override
+    public void transferNotify(HttpServletRequest request) {
+        wechatTransferSupport.transferNotify(request);
+    }
+
     @Override
     public TransferResultDTO transfer(MemberWithdrawApply memberWithdrawApply) {
-        try {
-            //获取提现设置
-            WithdrawalSetting withdrawalSetting = new Gson().fromJson(settingService.get(SettingEnum.WITHDRAWAL_SETTING.name()).getSettingValue(),
-                    WithdrawalSetting.class);
-
-            //获取用户OPENID
-            WechatConnectSetting wechatConnectSetting = new Gson().fromJson(settingService.get(SettingEnum.WECHAT_CONNECT.name()).getSettingValue()
-                    , WechatConnectSetting.class);
-            String source = "";
-            for (WechatConnectSettingItem wechatConnectSettingItem : wechatConnectSetting.getWechatConnectSettingItems()) {
-                if (wechatConnectSettingItem.getAppId().equals(withdrawalSetting.getWechatAppId())) {
-                    switch (wechatConnectSettingItem.getClientType()) {
-                        case "PC":
-                            source = SourceEnum.WECHAT_PC_OPEN_ID.name();
-                            break;
-                        case "H5":
-                            source = SourceEnum.WECHAT_OFFIACCOUNT_OPEN_ID.name();
-                            break;
-                        case "MP":
-                            source = SourceEnum.WECHAT_MP_OPEN_ID.name();
-                            break;
-                        case "APP":
-                            source = SourceEnum.WECHAT_APP_OPEN_ID.name();
-                            break;
-                    }
-                }
-            }
-
-
-            //获取用户openId
-            Connect connect = connectService.queryConnect(
-                    ConnectQueryDTO.builder().userId(memberWithdrawApply.getMemberId())
-                            .unionType(source).build()
-            );
-            //获取微信设置
-            WechatPaymentSetting setting = wechatPaymentSetting();
-
-            Config config = null;
-            if ("CERT".equals(setting.getPublicType())) {
-                config = this.getCertificateConfig(setting);
-            } else {
-                config = this.getPublicKeyConfig(setting);
-            }
-            // 构建service
-            TransferBatchService service = new TransferBatchService.Builder().config(config).build();
-
-            InitiateBatchTransferRequest request = new InitiateBatchTransferRequest();
-            request.setAppid(withdrawalSetting.getWechatAppId());
-            request.setOutBatchNo(SnowFlake.createStr("T"));
-            request.setBatchName("用户提现");
-            request.setBatchRemark("用户提现");
-            request.setTotalAmount(CurrencyUtil.getFenLong(memberWithdrawApply.getApplyMoney()));
-            request.setTotalNum(1);
-            request.setTransferSceneId("1000");
-
-            List<TransferDetailInput> transferDetailListList = new ArrayList<>();
-            {
-                TransferDetailInput transferDetailInput = new TransferDetailInput();
-                transferDetailInput.setOutDetailNo(SnowFlake.createStr("TD"));
-                transferDetailInput.setTransferAmount(CurrencyUtil.getFenLong(memberWithdrawApply.getApplyMoney()));
-                transferDetailInput.setTransferRemark("用户提现");
-                transferDetailInput.setOpenid(connect.getUnionId());
-                transferDetailListList.add(transferDetailInput);
-            }
-            request.setTransferDetailList(transferDetailListList);
-
-            // 调用下单方法，得到应答
-            InitiateBatchTransferResponse response = service.initiateBatchTransfer(request);
-            log.info("微信提现响应 {}", response);
-
-
-            return TransferResultDTO.builder().result(response.getBatchId() != null).build();
-            //根据自身业务进行接下来的任务处理
-        } catch (Exception e) {
-            e.printStackTrace();
-            return TransferResultDTO.builder().result(false).response(e.getMessage()).build();
-        }
-
+        WechatPaymentSetting setting = wechatConfigSupport.getPaymentSetting();
+        return wechatTransferSupport.transfer(memberWithdrawApply, transferNotifyUrl(setting.getCallbackUrl(), PaymentMethodEnum.WECHAT));
     }
 
     /**
      * 验证结果，执行支付回调
      *
-     * @param request
-     * @throws Exception
+     * @param request HTTP 请求
+     * @throws Exception 验签失败或业务异常
      */
-    private void verifyNotify(HttpServletRequest request) throws Exception {
-
-        // 构造 RequestParam
+    void verifyNotify(HttpServletRequest request) throws Exception {
         RequestParam requestParam = new RequestParam.Builder()
                 .serialNumber(request.getHeader("Wechatpay-Serial"))
                 .nonce(request.getHeader("Wechatpay-Nonce"))
@@ -569,205 +381,133 @@ public class WechatPlugin implements Payment {
                 .body(HttpKit.readData(request))
                 .build();
 
-        WechatPaymentSetting setting = wechatPaymentSetting();
-        NotificationConfig config = null;
-        if ("CERT".equals(setting.getPublicType())) {
-            config = new RSAAutoCertificateConfig.Builder()
-                    .merchantId(setting.getMchId())
-                    .privateKey(setting.getApiclientKey())
-                    .merchantSerialNumber(setting.getSerialNumber())
-                    .apiV3Key(setting.getApiKey3())
-                    .build();
-        } else {
-            config = new RSAPublicKeyConfig.Builder()
-                    .merchantId(setting.getMchId())
-                    .apiV3Key(setting.getApiKey3())
-                    .privateKey(setting.getApiclientKey())
-                    .merchantSerialNumber(setting.getSerialNumber())
-                    .publicKeyId(setting.getPublicId())
-                    .publicKey(setting.getPublicKey())
-                    .build();
-        }
-
-        // 初始化 NotificationParser
+        WechatPaymentSetting setting = wechatConfigSupport.getPaymentSetting();
+        NotificationConfig config = wechatConfigSupport.getNotificationConfig(setting);
         NotificationParser parser = new NotificationParser(config);
 
-        try {
-            // 以支付通知回调为例，验签、解密并转换成 Transaction
-            Transaction transaction = parser.parse(requestParam, Transaction.class);
+        // 以支付通知回调为例，验签、解密并转换成 Transaction
+        Transaction transaction = parser.parse(requestParam, Transaction.class);
 
-            // 将 Hutool URLDecoder 替换为标准库
-            String payParamJson = java.net.URLDecoder.decode(transaction.getAttach(), StandardCharsets.UTF_8.name());
-
-            PayParam payParam = new Gson().fromJson(payParamJson, PayParam.class);
-
-            Double totalAmount = CurrencyUtil.reversalFen(transaction.getAmount().getTotal());
-
-            PaymentSuccessParams paymentSuccessParams = new PaymentSuccessParams(
-                    PaymentMethodEnum.WECHAT.name(),
-                    transaction.getTransactionId(),
-                    totalAmount,
-                    payParam
-            );
-
-            paymentService.success(paymentSuccessParams);
-        } catch (ValidationException e) {
-            // 签名验证失败，返回 401 UNAUTHORIZED 状态码
-            log.error("sign verification failed", e);
-
+        // 1. 校验商户号 mchid 是否匹配本商户配置
+        if (CharSequenceUtil.isEmpty(transaction.getMchid()) || !transaction.getMchid().equals(setting.getMchId())) {
+            log.error("微信支付异步通知：商户号不匹配，通知 mchid={}, 系统配置 mchid={}", transaction.getMchid(), setting.getMchId());
+            throw new ServiceException(ResultCode.PAY_ERROR, "微信支付商户号不匹配");
         }
 
+        // 2. 校验应用ID appid 是否属于系统配置的合法 AppID 范围
+        List<String> validAppIds = java.util.stream.Stream.of(
+                setting.getJsapiAppId(), setting.getNativeAppId(), setting.getMpAppId(),
+                setting.getH5AppId(), setting.getAppAppId()
+        ).filter(CharSequenceUtil::isNotEmpty).toList();
+        if (!validAppIds.isEmpty() && !validAppIds.contains(transaction.getAppid())) {
+            log.error("微信支付异步通知：应用ID不匹配，通知 appid={}, 系统配置 appIds={}", transaction.getAppid(), validAppIds);
+            throw new ServiceException(ResultCode.PAY_ERROR, "微信支付应用ID不匹配");
+        }
+
+        // 3. 校验交易状态 trade_state 是否为成功状态
+        if (transaction.getTradeState() == null || !Transaction.TradeStateEnum.SUCCESS.equals(transaction.getTradeState())) {
+            log.warn("微信支付异步通知：非成功交易状态 trade_state={}", transaction.getTradeState());
+            return;
+        }
+
+        String payParamJson = java.net.URLDecoder.decode(transaction.getAttach(), StandardCharsets.UTF_8.name());
+        PayParam payParam = JsonUtil.fromJson(payParamJson, PayParam.class);
+        BigDecimal totalAmount = CurrencyUtil.fromFen(transaction.getAmount().getTotal().longValue());
+
+        PaymentSuccessParams paymentSuccessParams = new PaymentSuccessParams(
+                PaymentMethodEnum.WECHAT.name(),
+                transaction.getTransactionId(),
+                totalAmount,
+                payParam
+        );
+
+        paymentService.success(paymentSuccessParams);
     }
 
     @Override
     public void refund(RefundLog refundLog) {
-
-        try {
-
-            AmountReq amount = new AmountReq();
-            amount.setRefund(CurrencyUtil.getFenLong(refundLog.getTotalAmount()));
-            amount.setTotal(CurrencyUtil.getFenLong(orderService.getPaymentTotal(refundLog.getOrderSn())));
-            amount.setCurrency("CNY");
-            //获取微信设置
-            WechatPaymentSetting setting = wechatPaymentSetting();
-
-            Config config = null;
-            if ("CERT".equals(setting.getPublicType())) {
-                config = this.getCertificateConfig(setting);
-            } else {
-                config = this.getPublicKeyConfig(setting);
-            }
-            // 构建service
-            RefundService refundService = new RefundService.Builder().config(config).build();
-
-            CreateRequest request = new CreateRequest();
-            request.setTransactionId(refundLog.getPaymentReceivableNo());
-            request.setAmount(amount);
-            request.setOutRefundNo(refundLog.getOutOrderNo());
-            request.setReason(refundLog.getRefundReason());
-            request.setNotifyUrl(refundNotifyUrl(wechatPaymentSetting().getCallbackUrl(), PaymentMethodEnum.WECHAT));
-
-            Refund refund = refundService.create(request);
-
-            log.info("微信退款响应 {}", refund);
-            refundLogService.save(refundLog);
-        } catch (Exception e) {
-            log.error("微信退款申请失败", e);
-        }
-
+        WechatPaymentSetting setting = wechatConfigSupport.getPaymentSetting();
+        wechatRefundSupport.refund(refundLog, refundNotifyUrl(setting.getCallbackUrl(), PaymentMethodEnum.WECHAT));
     }
 
     @Override
     public void refundNotify(HttpServletRequest request) {
-        // 构造 RequestParam
-        RequestParam requestParam = new RequestParam.Builder()
-                .serialNumber(request.getHeader("Wechatpay-Serial"))
-                .nonce(request.getHeader("Wechatpay-Nonce"))
-                .signature(request.getHeader("Wechatpay-Signature"))
-                .timestamp(request.getHeader("Wechatpay-Timestamp"))
-                .body(HttpKit.readData(request))
-                .build();
+        wechatRefundSupport.refundNotify(request);
+    }
 
-        WechatPaymentSetting setting = wechatPaymentSetting();
-        NotificationConfig config = null;
-        if ("CERT".equals(setting.getPublicType())) {
-            config = new RSAAutoCertificateConfig.Builder()
-                    .merchantId(setting.getMchId())
-                    .privateKey(setting.getApiclientKey())
-                    .merchantSerialNumber(setting.getSerialNumber())
-                    .apiV3Key(setting.getApiKey3())
-                    .build();
-        } else {
-            config = new RSAPublicKeyConfig.Builder()
-                    .merchantId(setting.getMchId())
-                    .apiV3Key(setting.getApiKey3())
-                    .privateKey(setting.getApiclientKey())
-                    .merchantSerialNumber(setting.getSerialNumber())
-                    .publicKeyId(setting.getPublicId())
-                    .publicKey(setting.getPublicKey())
-                    .build();
-        }
+    @Override
+    public PaymentQueryResult query(String outTradeNo) {
+        return wechatOrderQuerySupport.query(outTradeNo);
+    }
 
-        // 初始化 NotificationParser
-        NotificationParser parser = new NotificationParser(config);
-        try {
-            Refund refund = parser.parse(requestParam, Refund.class);
-            RefundLog refundLog = refundLogService.getOne(new LambdaQueryWrapper<RefundLog>().eq(RefundLog::getPaymentReceivableNo,
-                    refund.getTransactionId()));
-            if (refundLog != null) {
-                refundLog.setIsRefund(true);
-                refundLog.setReceivableNo(refund.getRefundId());
-                refundLogService.saveOrUpdate(refundLog);
-            }
-        } catch (Exception e) {
-            log.error("微信退款失败", e);
-        }
+    @Override
+    public void close(String outTradeNo) {
+        wechatOrderQuerySupport.close(outTradeNo);
     }
 
     /**
-     * 获取微信支付配置
+     * 构建微信各终端预下单通用上下文
      *
-     * @return
+     * @param payParam 支付入参
+     * @return 预下单准备上下文
+     * @throws Exception URL编码或配置解析异常
      */
-    private WechatPaymentSetting wechatPaymentSetting() {
-        try {
-            Setting systemSetting = settingService.get(SettingEnum.WECHAT_PAYMENT.name());
-            WechatPaymentSetting wechatPaymentSetting = JSONUtil.toBean(systemSetting.getSettingValue(), WechatPaymentSetting.class);
-            return wechatPaymentSetting;
-        } catch (Exception e) {
-            log.error("微信支付暂不支持", e);
-            throw new ServiceException(ResultCode.PAY_NOT_SUPPORT);
-        }
-    }
+    private WechatPrepayContext buildPrepayContext(PayParam payParam) throws Exception {
+        CashierParam cashierParam = cashierSupport.cashierParam(payParam);
+        // 渠道只接受整数分；禁止静默截断分以下金额或溢出微信Integer范围。
+        Integer fen = Math.toIntExact(CurrencyUtil.toFenExact(cashierParam.getPrice()));
+        String outOrderNo = SnowFlake.getIdStr();
+        String timeExpire = DateTimeZoneUtil.dateToTimeZone(System.currentTimeMillis() + 1000 * 60 * 3);
+        String attach = java.net.URLEncoder.encode(JSONUtil.toJsonStr(payParam), StandardCharsets.UTF_8.name());
+        WechatPaymentSetting setting = wechatConfigSupport.getPaymentSetting();
+        Config config = wechatConfigSupport.getWechatConfig(setting);
 
-    /**
-     * 获取微信公钥配置
-     *
-     * @param setting
-     * @return
-     */
-    private RSAPublicKeyConfig getPublicKeyConfig(WechatPaymentSetting setting) {
-        return
-                new RSAPublicKeyConfig.Builder()
-                        .merchantId(setting.getMchId())
-                        .privateKey(setting.getApiclientKey())
-                        .publicKey(setting.getPublicKey())
-                        .publicKeyId(setting.getPublicId())
-                        .merchantSerialNumber(setting.getSerialNumber())
-                        .apiV3Key(setting.getApiKey3())
-                        .build();
-    }
-
-    /**
-     * 获取微信证书配置
-     *
-     * @param setting
-     * @return
-     */
-    private RSAAutoCertificateConfig getCertificateConfig(WechatPaymentSetting setting) {
-        return new RSAAutoCertificateConfig.Builder()
-                .merchantId(setting.getMchId())
-                .privateKey(setting.getApiclientKey())
-                .merchantSerialNumber(setting.getSerialNumber())
-                .apiV3Key(setting.getApiKey3())
+        return WechatPrepayContext.builder()
+                .cashierParam(cashierParam)
+                .fen(fen)
+                .outOrderNo(outOrderNo)
+                .timeExpire(timeExpire)
+                .attach(attach)
+                .setting(setting)
+                .config(config)
                 .build();
     }
 
     /**
-     * 修改订单支付单号
+     * 更新订单渠道支付单号
      *
      * @param payParam   支付参数
-     * @param outOrderNo 订单号
+     * @param outOrderNo 外部支付商户单号
      */
     private void updateOrderPayNo(PayParam payParam, String outOrderNo) {
         if ("ORDER".equals(payParam.getOrderType())) {
             orderService.update(new LambdaUpdateWrapper<Order>()
                     .eq(Order::getSn, payParam.getSn())
-                    .set(Order::getPayOrderNo, outOrderNo));
+                    .set(Order::getPayOrderNo, outOrderNo)
+                    .set(Order::getPaymentMethod, PaymentMethodEnum.WECHAT.name()));
         } else if ("TRADE".equals(payParam.getOrderType())) {
             orderService.update(new LambdaUpdateWrapper<Order>()
                     .eq(Order::getTradeSn, payParam.getSn())
-                    .set(Order::getPayOrderNo, outOrderNo));
+                    .set(Order::getPayOrderNo, outOrderNo)
+                    .set(Order::getPaymentMethod, PaymentMethodEnum.WECHAT.name()));
         }
+    }
+
+    /**
+     * 微信预下单上下文参数封装
+     *
+     * @author Bulbasaur
+     * @since 2026-11-12
+     */
+    @Getter
+    @Builder
+    private static class WechatPrepayContext {
+        private final CashierParam cashierParam;
+        private final Integer fen;
+        private final String outOrderNo;
+        private final String timeExpire;
+        private final String attach;
+        private final WechatPaymentSetting setting;
+        private final Config config;
     }
 }

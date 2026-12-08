@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 分页工具
@@ -30,20 +31,19 @@ public class PageUtil {
     //有order by 注入风险，限制长度
     static final Integer orderByLengthLimit = 20;
 
-    /**
-     * Mybatis-Plus分页封装
-     *
-     * @param page 分页VO
-     * @param <T>  范型
-     * @return 分页响应
-     */
-    public static <T> Page<T> initPage(PageVO page) {
+    // 排序只接受单个字段或“表别名.字段”，不接受 SQL 表达式。
+    private static final Pattern ORDER_BY_COLUMN_PATTERN =
+            Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)?");
 
+    /**
+     * 只夹紧页码与页长，不挂 {@link OrderItem}。
+     * 调用方自行拼 ORDER BY（例如搜索白名单）时使用，避免与 {@link #initPage} 的排序叠加。
+     * 夹紧规则与 {@link #initPage} 相同：pageNumber &lt; 1 → 1，pageSize &lt; 1 → 10，pageSize &gt; 100 → 100。
+     * 不处理 page 为 null（与 {@link #initPage} 一致，由调用方保证）。
+     */
+    public static <T> Page<T> initPageWithoutOrder(PageVO page) {
         int pageNumber = page.getPageNumber();
         int pageSize = page.getPageSize();
-        String sort = page.getSort();
-        String order = page.getOrder();
-
         if (pageNumber < 1) {
             pageNumber = 1;
         }
@@ -53,13 +53,28 @@ public class PageUtil {
         if (pageSize > 100) {
             pageSize = 100;
         }
+        return new Page<>(pageNumber, pageSize);
+    }
 
-        Page<T> p = new Page<>(pageNumber, pageSize);
+    /**
+     * Mybatis-Plus分页封装
+     *
+     * @param page 分页VO
+     * @param <T>  范型
+     * @return 分页响应
+     */
+    public static <T> Page<T> initPage(PageVO page) {
+
+        Page<T> p = initPageWithoutOrder(page);
+        String sort = page.getSort();
+        String order = page.getOrder();
 
         if (CharSequenceUtil.isNotBlank(sort)) {
 
-            if (sort.length() > orderByLengthLimit || SqlFilter.hit(sort)) {
-                log.error("排序字段长度超过限制或包含sql关键字，请关注：{}", sort);
+            if (sort.length() > orderByLengthLimit
+                    || !ORDER_BY_COLUMN_PATTERN.matcher(sort).matches()
+                    || SqlFilter.hit(sort)) {
+                log.error("排序字段长度超过限制、格式非法或包含SQL关键字，请关注：{}", sort);
                 return p;
             }
 
@@ -119,11 +134,11 @@ public class PageUtil {
                 //获取属性的名字
                 String key = fieldNames[j];
                 //获取值
-                Object value = BeanUtil.getFieldValueByName(key, object);
+                Object description = BeanUtil.getFieldValueByName(key, object);
                 //如果值不为空才做查询处理
-                if (value != null && !"".equals(value)) {
+                if (description != null && !"".equals(description)) {
                     //字段数据库中，驼峰转下划线
-                    queryWrapper.eq(StringUtils.camel2Underline(key), value);
+                    queryWrapper.eq(StringUtils.camel2Underline(key), description);
                 }
             }
         }
@@ -177,7 +192,6 @@ public class PageUtil {
         IPage<T> resultPage = new Page<>();
         if (originPage != null) {
             resultPage.setCurrent(originPage.getCurrent());
-            resultPage.setPages(originPage.getPages());
             resultPage.setTotal(originPage.getTotal());
             resultPage.setSize(originPage.getSize());
             resultPage.setRecords(records);

@@ -32,37 +32,62 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 
 /**
  * 砍价活动参与记录业务层实现
+ * 单向调用日志服务完成砍价记录写入；日志服务不回调本服务，无需延迟注入。
  *
  * @author qiuqiu
  * @since 2021/7/1
  */
 @Service
-public class KanjiaActivityServiceImpl extends ServiceImpl<KanJiaActivityMapper, KanjiaActivity> implements KanjiaActivityService {
+@RequiredArgsConstructor
+public class KanjiaActivityServiceImpl implements KanjiaActivityService {
 
-    @Autowired
-    private KanjiaActivityGoodsService kanjiaActivityGoodsService;
-    @Autowired
-    private KanjiaActivityLogService kanjiaActivityLogService;
-    @Autowired
-    private MemberService memberService;
-    @Autowired
-    private GoodsSkuService goodsSkuService;
+    /** 砍价活动参与记录持久层 */
+    private final KanJiaActivityMapper kanJiaActivityMapper;
+
+    /** 砍价活动商品服务 */
+    private final KanjiaActivityGoodsService kanjiaActivityGoodsService;
+
+    /** 砍价活动日志服务 */
+    private final KanjiaActivityLogService kanjiaActivityLogService;
+
+    /** 会员服务 */
+    private final MemberService memberService;
+
+    /** 商品规格服务 */
+    private final GoodsSkuService goodsSkuService;
+
+    /** Redisson 分布式锁客户端 */
+    private final RedissonClient redissonClient;
+
+    /** 平台事务管理器 */
+    private final PlatformTransactionManager transactionManager;
+
+    @Override
+    public KanjiaActivity getById(String id) {
+        return kanJiaActivityMapper.selectById(id);
+    }
 
     @Override
     public KanjiaActivity getKanjiaActivity(KanjiaActivitySearchParams kanJiaActivitySearchParams) {
-        return this.getOne(kanJiaActivitySearchParams.wrapper());
+        return kanJiaActivityMapper.selectOne(kanJiaActivitySearchParams.wrapper());
     }
 
     @Override
@@ -104,13 +129,14 @@ public class KanjiaActivityServiceImpl extends ServiceImpl<KanJiaActivityMapper,
             throw new ServiceException(ResultCode.PROMOTION_STATUS_END);
         }
         KanjiaActivityLog kanjiaActivityLog = new KanjiaActivityLog();
-        //获取会员信息
+        //获取客户信息
         Member member = memberService.getById(authUser.getId());
         //校验此活动是否已经发起过
         QueryWrapper<KanjiaActivity> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("kanjia_activity_goods_id", kanJiaActivityGoods.getId());
         queryWrapper.eq("member_id", member.getId());
-        if (this.count(queryWrapper) > 0) {
+        Long existingCount = kanJiaActivityMapper.selectCount(queryWrapper);
+        if (existingCount != null && existingCount > 0) {
             throw new ServiceException(ResultCode.KANJIA_ACTIVITY_MEMBER_ERROR);
         }
         KanjiaActivity kanJiaActivity = new KanjiaActivity();
@@ -129,7 +155,7 @@ public class KanjiaActivityServiceImpl extends ServiceImpl<KanJiaActivityMapper,
             //砍价最低购买金额
             kanJiaActivity.setPurchasePrice(kanJiaActivityGoods.getPurchasePrice());
             //保存我的砍价活动
-            boolean result = this.save(kanJiaActivity);
+            boolean result = kanJiaActivityMapper.insert(kanJiaActivity) > 0;
 
             //因为发起砍价就是自己给自己砍一刀，所以要添加砍价记录信息
             if (result) {
@@ -143,52 +169,86 @@ public class KanjiaActivityServiceImpl extends ServiceImpl<KanJiaActivityMapper,
     @Override
     public KanjiaActivityLog helpKanJia(String kanjiaActivityId) {
         AuthUser authUser = Objects.requireNonNull(UserContext.getCurrentUser());
-        //获取会员信息
-        Member member = memberService.getById(authUser.getId());
-        //根据砍价发起活动id查询砍价活动信息
-        KanjiaActivity kanjiaActivity = this.getById(kanjiaActivityId);
-        //判断活动非空或非正在进行中的活动
-        if (kanjiaActivity == null || !kanjiaActivity.getStatus().equals(PromotionsStatusEnum.START.name())) {
-            throw new ServiceException(ResultCode.PROMOTION_STATUS_END);
-        } else if (member == null) {
-            throw new ServiceException(ResultCode.USER_NOT_EXIST);
-        }
-        //根据skuId查询当前sku是否参与活动并且是在活动进行中
-        KanjiaActivityGoods kanJiaActivityGoods = kanjiaActivityGoodsService.getById(kanjiaActivity.getKanjiaActivityGoodsId());
-        if (kanJiaActivityGoods == null) {
-            throw new ServiceException(ResultCode.PROMOTION_STATUS_END);
-        }
-        //判断是否已参与
-        LambdaQueryWrapper<KanjiaActivityLog> lambdaQueryWrapper = new LambdaQueryWrapper<KanjiaActivityLog>()
-                .eq(KanjiaActivityLog::getKanjiaActivityId, kanjiaActivityId)
-                .eq(KanjiaActivityLog::getKanjiaMemberId, member.getId());
-        if (kanjiaActivityLogService.count(lambdaQueryWrapper) > 0) {
+        RLock lock = redissonClient.getLock("KANJIA_ACTIVITY_LOCK:" + kanjiaActivityId);
+        boolean locked = false;
+        try {
+            // 等待3秒，leaseTime=-1启用看门狗自动续期，避免长时间业务执行锁提前失效
+            locked = lock.tryLock(3, -1, TimeUnit.SECONDS);
+            if (!locked) {
+                throw new ServiceException(ResultCode.PROMOTION_LOG_EXIST);
+            }
+
+            return executeInTransaction(() -> {
+                //获取客户信息
+                Member member = memberService.getById(authUser.getId());
+                //根据砍价发起活动id查询砍价活动信息
+                KanjiaActivity kanjiaActivity = this.getById(kanjiaActivityId);
+                //判断活动非空或非正在进行中的活动
+                if (kanjiaActivity == null || !kanjiaActivity.getStatus().equals(PromotionsStatusEnum.START.name())) {
+                    throw new ServiceException(ResultCode.PROMOTION_STATUS_END);
+                } else if (member == null) {
+                    throw new ServiceException(ResultCode.USER_NOT_EXIST);
+                }
+                //根据skuId查询当前sku是否参与活动并且是在活动进行中
+                KanjiaActivityGoods kanJiaActivityGoods = kanjiaActivityGoodsService.getById(kanjiaActivity.getKanjiaActivityGoodsId());
+                if (kanJiaActivityGoods == null) {
+                    throw new ServiceException(ResultCode.PROMOTION_STATUS_END);
+                }
+                //判断是否已参与
+                LambdaQueryWrapper<KanjiaActivityLog> lambdaQueryWrapper = new LambdaQueryWrapper<KanjiaActivityLog>()
+                        .eq(KanjiaActivityLog::getKanjiaActivityId, kanjiaActivityId)
+                        .eq(KanjiaActivityLog::getKanjiaMemberId, member.getId());
+                if (kanjiaActivityLogService.count(lambdaQueryWrapper) > 0) {
+                    throw new ServiceException(ResultCode.PROMOTION_LOG_EXIST);
+                }
+
+                //添加砍价记录
+                KanjiaActivityDTO kanjiaActivityDTO = new KanjiaActivityDTO();
+                kanjiaActivityDTO.setKanjiaActivityGoodsId(kanjiaActivity.getKanjiaActivityGoodsId());
+                kanjiaActivityDTO.setKanjiaActivityId(kanjiaActivityId);
+                //获取砍价金额
+                BigDecimal price = this.getKanjiaPrice(kanJiaActivityGoods, kanjiaActivity.getSurplusPrice());
+                kanjiaActivityDTO.setKanjiaPrice(price);
+                //计算剩余金额
+                kanjiaActivityDTO.setSurplusPrice(CurrencyUtil.subMoney(kanjiaActivity.getSurplusPrice(), price));
+                kanjiaActivityDTO.setKanjiaMemberId(member.getId());
+                kanjiaActivityDTO.setKanjiaMemberName(member.getUsername());
+                kanjiaActivityDTO.setKanjiaMemberFace(member.getFace());
+                KanjiaActivityLog kanjiaActivityLog = kanjiaActivityLogService.addKanJiaActivityLog(kanjiaActivityDTO);
+
+                //如果可砍金额为0的话说明活动成功了
+                if (kanjiaActivityDTO.getSurplusPrice() != null && kanjiaActivityDTO.getSurplusPrice().compareTo(BigDecimal.ZERO) == 0) {
+                    kanjiaActivity.setStatus(KanJiaStatusEnum.SUCCESS.name());
+                }
+                kanjiaActivity.setSurplusPrice(kanjiaActivityLog.getSurplusPrice());
+                kanJiaActivityMapper.updateById(kanjiaActivity);
+                return kanjiaActivityLog;
+            });
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ServiceException(ResultCode.ERROR);
+        } catch (DuplicateKeyException e) {
+            // 数据库联合唯一索引兜底，当并发穿透时避免抛出500异常
             throw new ServiceException(ResultCode.PROMOTION_LOG_EXIST);
+        } finally {
+            if (locked && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
         }
-
-        //添加砍价记录
-        KanjiaActivityDTO kanjiaActivityDTO = new KanjiaActivityDTO();
-        kanjiaActivityDTO.setKanjiaActivityGoodsId(kanjiaActivity.getKanjiaActivityGoodsId());
-        kanjiaActivityDTO.setKanjiaActivityId(kanjiaActivityId);
-        //获取砍价金额
-        Double price = this.getKanjiaPrice(kanJiaActivityGoods, kanjiaActivity.getSurplusPrice());
-        kanjiaActivityDTO.setKanjiaPrice(price);
-        //计算剩余金额
-        kanjiaActivityDTO.setSurplusPrice(CurrencyUtil.sub(kanjiaActivity.getSurplusPrice(), price));
-        kanjiaActivityDTO.setKanjiaMemberId(member.getId());
-        kanjiaActivityDTO.setKanjiaMemberName(member.getUsername());
-        kanjiaActivityDTO.setKanjiaMemberFace(member.getFace());
-        KanjiaActivityLog kanjiaActivityLog = kanjiaActivityLogService.addKanJiaActivityLog(kanjiaActivityDTO);
-
-        //如果可砍金额为0的话说明活动成功了
-        if (Double.doubleToLongBits(kanjiaActivityDTO.getSurplusPrice()) == Double.doubleToLongBits(0D)) {
-            kanjiaActivity.setStatus(KanJiaStatusEnum.SUCCESS.name());
-        }
-        kanjiaActivity.setSurplusPrice(kanjiaActivityLog.getSurplusPrice());
-        this.updateById(kanjiaActivity);
-        return kanjiaActivityLog;
     }
 
+    @Override
+    public IPage<KanjiaActivity> getForPage(KanjiaActivityQuery kanjiaActivityQuery, PageVO page) {
+        QueryWrapper<KanjiaActivity> queryWrapper = kanjiaActivityQuery.wrapper();
+        return kanJiaActivityMapper.selectPage(PageUtil.initPage(page), queryWrapper);
+    }
+
+    @Override
+    public boolean endKanjiaActivity(String kanjiaId) {
+        return kanJiaActivityMapper.update(null, new LambdaUpdateWrapper<KanjiaActivity>()
+                .eq(KanjiaActivity::getId, kanjiaId)
+                .set(KanjiaActivity::getStatus, KanJiaStatusEnum.END.name())) > 0;
+    }
 
     /**
      * 随机获取砍一刀价格
@@ -197,45 +257,40 @@ public class KanjiaActivityServiceImpl extends ServiceImpl<KanJiaActivityMapper,
      * @param surplusPrice        剩余可砍金额
      * @return 砍一刀价格
      */
-    private Double getKanjiaPrice(KanjiaActivityGoods kanjiaActivityGoods, Double surplusPrice) {
+    private BigDecimal getKanjiaPrice(KanjiaActivityGoods kanjiaActivityGoods, BigDecimal surplusPrice) {
 
-        //如果剩余砍价金额小于最低砍价金额则返回0
-        if (kanjiaActivityGoods.getLowestPrice() > surplusPrice) {
-            return surplusPrice;
+        //如果剩余砍价金额小于最低砍价金额则返回剩余金额
+        if (surplusPrice == null || kanjiaActivityGoods.getLowestPrice().compareTo(surplusPrice) > 0) {
+            return surplusPrice != null ? surplusPrice : BigDecimal.ZERO;
         }
 
         //如果金额相等则直接返回
-        if (kanjiaActivityGoods.getLowestPrice().equals(kanjiaActivityGoods.getHighestPrice())) {
+        if (kanjiaActivityGoods.getLowestPrice().compareTo(kanjiaActivityGoods.getHighestPrice()) == 0) {
             return kanjiaActivityGoods.getLowestPrice();
         }
         //获取随机砍价金额
-        BigDecimal bigDecimal = RandomUtil.randomBigDecimal(Convert.toBigDecimal(kanjiaActivityGoods.getLowestPrice()),
-                Convert.toBigDecimal(kanjiaActivityGoods.getHighestPrice()));
+        BigDecimal bigDecimal = RandomUtil.randomBigDecimal(kanjiaActivityGoods.getLowestPrice(),
+                kanjiaActivityGoods.getHighestPrice());
 
-        if(bigDecimal.setScale(2, RoundingMode.UP).doubleValue() > surplusPrice){
+        BigDecimal scaled = bigDecimal.setScale(2, RoundingMode.UP);
+        if (scaled.compareTo(surplusPrice) > 0) {
             return surplusPrice;
         }
-        return bigDecimal.setScale(2, RoundingMode.UP).doubleValue();
+        return scaled;
 
-    }
-
-
-    @Override
-    public IPage<KanjiaActivity> getForPage(KanjiaActivityQuery kanjiaActivityQuery, PageVO page) {
-        QueryWrapper<KanjiaActivity> queryWrapper = kanjiaActivityQuery.wrapper();
-        return this.page(PageUtil.initPage(page), queryWrapper);
     }
 
     /**
-     * 结束砍价活动
+     * 在事务中执行操作；若无事务管理器则直接在当前上下文执行。
      *
-     * @param kanjiaId 砍价活动id
-     * @return 是否更新成功
+     * @param action 事务内执行的逻辑
+     * @param <T>    返回值类型
+     * @return 业务执行结果
      */
-    @Override
-    public boolean endKanjiaActivity(String kanjiaId) {
-        return this.update(new LambdaUpdateWrapper<KanjiaActivity>()
-                .eq(KanjiaActivity::getId, kanjiaId)
-                .set(KanjiaActivity::getStatus, KanJiaStatusEnum.END.name()));
+    private <T> T executeInTransaction(Supplier<T> action) {
+        if (transactionManager != null) {
+            return new TransactionTemplate(transactionManager).execute(status -> action.get());
+        }
+        return action.get();
     }
 }

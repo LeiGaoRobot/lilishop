@@ -1,7 +1,11 @@
 package cn.lili.modules.statistics.entity.dto;
 
-import io.swagger.annotations.ApiModelProperty;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import org.springframework.format.annotation.DateTimeFormat;
+
+import java.util.Date;
 
 /**
  * 统计查询参数
@@ -12,19 +16,29 @@ import lombok.Data;
 @Data
 public class StatisticsQueryParam {
 
-    @ApiModelProperty(value = "快捷搜索", allowableValues = "TODAY, YESTERDAY, LAST_SEVEN, LAST_THIRTY")
+    @Schema(description = "快捷搜索", allowableValues = "TODAY, YESTERDAY, LAST_SEVEN, LAST_THIRTY")
     private String searchType;
 
-    @ApiModelProperty(value = "类型：年（YEAR）、月（MONTH）")
+    @Schema(description = "类型：年（YEAR）、月（MONTH）")
     private String timeType;
 
-    @ApiModelProperty(value = "年份")
+    @Schema(description = "年份")
     private Integer year;
 
-    @ApiModelProperty(value = "月份")
+    @Schema(description = "月份")
     private Integer month;
 
-    @ApiModelProperty(value = "店铺ID")
+    @Schema(description = "店铺ID")
     private String storeId;
+
+    @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
+    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Schema(description = "自定义开始时间")
+    private Date startTime;
+
+    @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
+    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Schema(description = "自定义结束时间")
+    private Date endTime;
 
 }

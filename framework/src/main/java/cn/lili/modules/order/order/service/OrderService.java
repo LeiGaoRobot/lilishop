@@ -1,22 +1,29 @@
 package cn.lili.modules.order.order.service;
 
+import cn.lili.common.vo.PageVO;
+import cn.lili.common.vo.SearchVO;
+import cn.lili.modules.live.entity.vos.LiveRoomVO;
 import cn.lili.modules.member.entity.dto.MemberAddressDTO;
 import cn.lili.modules.order.cart.entity.dto.TradeDTO;
 import cn.lili.modules.order.order.entity.dos.Order;
+import cn.lili.modules.order.order.entity.dto.OrderFulfillParamsDTO;
 import cn.lili.modules.order.order.entity.dto.OrderMessage;
 import cn.lili.modules.order.order.entity.dto.OrderSearchParams;
-import cn.lili.modules.order.order.entity.dto.PartDeliveryParamsDTO;
+import cn.lili.modules.order.order.entity.dto.OrderVerificationRecordSearchParams;
 import cn.lili.modules.order.order.entity.vo.OrderDetailVO;
 import cn.lili.modules.order.order.entity.vo.OrderNumVO;
 import cn.lili.modules.order.order.entity.vo.OrderSimpleVO;
+import cn.lili.modules.order.order.entity.vo.OrderVerificationPreviewVO;
+import cn.lili.modules.order.order.entity.vo.OrderVerificationRecordVO;
 import cn.lili.modules.order.order.entity.vo.PaymentLog;
 import cn.lili.modules.system.entity.vo.Traces;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.servlet.http.HttpServletResponse;
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -25,17 +32,56 @@ import java.util.List;
  * @author Chopper
  * @since 2020/11/17 7:36 下午
  */
-public interface OrderService extends IService<Order> {
+public interface OrderService {
 
+    /**
+     * 根据主键查询订单
+     *
+     * @param id 主键ID
+     * @return 订单信息
+     */
+    Order getById(String id);
+
+    /**
+     * 按条件查询单条订单
+     *
+     * @param queryWrapper 查询条件
+     * @return 订单信息
+     */
+    Order getOne(Wrapper<Order> queryWrapper);
+
+    /**
+     * 按条件查询订单列表
+     *
+     * @param queryWrapper 查询条件
+     * @return 订单列表
+     */
+    List<Order> list(Wrapper<Order> queryWrapper);
+
+    /**
+     * 创建独立赠品子订单（如满赠电子卡券履约生成的赠品单）
+     *
+     * @param order 赠品订单实体
+     * @return 是否创建成功
+     */
+    boolean createGiftOrder(Order order);
+
+    /**
+     * 按条件更新订单
+     *
+     * @param updateWrapper 更新条件
+     * @return 是否更新成功
+     */
+    boolean update(Wrapper<Order> updateWrapper);
 
     /**
      * 系统取消订单
      *
-     * @param orderSn 订单编号
-     * @param reason  错误原因
+     * @param orderSn     订单编号
+     * @param reason      错误原因
      * @param refundMoney 是否退款
      */
-    void systemCancel(String orderSn, String reason,Boolean refundMoney);
+    void systemCancel(String orderSn, String reason, Boolean refundMoney);
 
     /**
      * 根据sn查询
@@ -45,14 +91,29 @@ public interface OrderService extends IService<Order> {
      */
     Order getBySn(String orderSn);
 
-
     /**
-     * 订单查询
+     * 买家订单列表
      *
      * @param orderSearchParams 查询参数
-     * @return 简短订单分页
+     * @return 买家订单分页
      */
-    IPage<OrderSimpleVO> queryByParams(OrderSearchParams orderSearchParams);
+    IPage<OrderSimpleVO> queryBuyerByParams(OrderSearchParams orderSearchParams);
+
+    /**
+     * 查询当前会员名下同一次微信支付的全部可见订单；支付单号仅用于定位，不能代替登录授权。
+     *
+     * @param payOrderNo 微信 out_trade_no，对应 li_order.pay_order_no
+     * @return 本人订单列表；合并支付可返回多笔，无匹配记录时为空
+     */
+    List<OrderSimpleVO> queryBuyerByPaymentNo(String payOrderNo);
+
+    /**
+     * 商家、平台订单列表
+     *
+     * @param orderSearchParams 查询参数
+     * @return 管理端订单分页
+     */
+    IPage<OrderSimpleVO> queryManageByParams(OrderSearchParams orderSearchParams);
 
     /**
      * 获取订单数量
@@ -82,13 +143,13 @@ public interface OrderService extends IService<Order> {
     List<Order> queryListByPromotion(String orderPromotionType, String payStatus, String parentOrderSn, String orderSn);
 
     /**
-     * 根据促销查询订单
+     * 根据促销查询订单数量
      *
      * @param orderPromotionType 订单类型
      * @param payStatus          支付状态
      * @param parentOrderSn      依赖订单编号
      * @param orderSn            订单编号
-     * @return 订单信息
+     * @return 订单数量
      */
     long queryCountByPromotion(String orderPromotionType, String payStatus, String parentOrderSn, String orderSn);
 
@@ -100,15 +161,13 @@ public interface OrderService extends IService<Order> {
      */
     List<Order> queryListByPromotion(String pintuanId);
 
-
     /**
      * 查询导出订单列表
      *
+     * @param response          响应
      * @param orderSearchParams 查询参数
-     * @return 导出订单列表
      */
-    void queryExportOrder(HttpServletResponse response,OrderSearchParams orderSearchParams) ;
-
+    void queryExportOrder(HttpServletResponse response, OrderSearchParams orderSearchParams);
 
     /**
      * 订单详细
@@ -131,6 +190,7 @@ public interface OrderService extends IService<Order> {
      * 订单付款
      * 修改订单付款信息
      * 记录订单流水
+     * 支付事务提交后发布分销入账事件（本事务内不写分销）
      *
      * @param orderSn       订单编号
      * @param paymentMethod 支付方法
@@ -139,9 +199,28 @@ public interface OrderService extends IService<Order> {
     void payOrder(String orderSn, String paymentMethod, String receivableNo);
 
     /**
+     * 普通订单支付入账（含金额一致性核验）
+     *
+     * @param orderSn       订单编号
+     * @param paymentMethod 支付方法
+     * @param receivableNo  第三方流水
+     * @param price         实际支付金额，单位元；非空时按原HALF_UP两位小数口径核验应付金额，空值保留内部免金额校验入口
+     */
+    void payOrder(String orderSn, String paymentMethod, String receivableNo, BigDecimal price);
+
+    /**
+     * 重复支付订单原路自动退款
+     *
+     * @param order         已支付订单
+     * @param paymentMethod 重复支付的支付方式
+     * @param receivableNo  第三方支付流水号
+     */
+    void refundDuplicatePayment(Order order, String paymentMethod, String receivableNo);
+
+    /**
      * 订单确认成功
      *
-     * @param orderSn
+     * @param orderSn 订单编号
      */
     void afterOrderConfirm(String orderSn);
 
@@ -153,7 +232,6 @@ public interface OrderService extends IService<Order> {
      * @return 订单
      */
     Order cancel(String orderSn, String reason);
-
 
     /**
      * 发货信息修改
@@ -176,9 +254,9 @@ public interface OrderService extends IService<Order> {
     Order delivery(String orderSn, String invoiceNumber, String logisticsId);
 
     /**
-     * 订单发货
+     * 顺丰寄件订单发货
      *
-     * @param orderSn       订单编号
+     * @param orderSn 订单编号
      * @return 订单
      */
     Order shunFengDelivery(String orderSn);
@@ -202,12 +280,11 @@ public interface OrderService extends IService<Order> {
     /**
      * 订单核验
      *
-     * @param verificationCode 验证码
      * @param orderSn          订单编号
+     * @param verificationCode 验证码
      * @return 订单
      */
     Order take(String orderSn, String verificationCode);
-
 
     /**
      * 订单核验
@@ -216,6 +293,30 @@ public interface OrderService extends IService<Order> {
      * @return 订单
      */
     Order take(String verificationCode);
+
+    /**
+     * 按核销码核销。预约码走预约核销，虚拟商品和自提走订单核销。
+     *
+     * @param code 核销码
+     * @return 结果说明
+     */
+    String confirmVerification(String code);
+
+    /**
+     * 按核销码预览待核销货物，不改变核销状态。
+     *
+     * @param code 核销码
+     * @return 待核销货物
+     */
+    OrderVerificationPreviewVO previewVerification(String code);
+
+    /**
+     * 本店核销记录
+     *
+     * @param params 分页与筛选
+     * @return 核销记录
+     */
+    IPage<OrderVerificationRecordVO> verificationRecordPage(OrderVerificationRecordSearchParams params);
 
     /**
      * 根据核验码获取订单信息
@@ -238,6 +339,24 @@ public interface OrderService extends IService<Order> {
      * @param orderSn 订单编号
      */
     void systemComplete(String orderSn);
+
+    /**
+     * E_COUPON 专用完成 CAS：仅允许 E_COUPON + payStatus=PAID + orderStatus=PAID → COMPLETED。
+     *
+     * @param orderSn 订单编号
+     * @return 是否完成（含幂等已成功）
+     */
+    boolean systemCompleteECoupon(String orderSn);
+
+    /**
+     * E_COUPON 专用取消 CAS：仅允许 E_COUPON + orderStatus=PAID → CANCELLED。
+     *
+     * @param orderSn     订单编号
+     * @param reason      取消原因
+     * @param refundMoney 是否退款
+     * @return 是否取消成功（含幂等已取消）
+     */
+    boolean systemCancelECoupon(String orderSn, String reason, Boolean refundMoney);
 
     /**
      * 通过trade 获取订单列表
@@ -265,7 +384,7 @@ public interface OrderService extends IService<Order> {
      * 开具发票
      *
      * @param sn 订单sn
-     * @return
+     * @return 是否成功
      */
     Boolean invoice(String sn);
 
@@ -292,14 +411,13 @@ public interface OrderService extends IService<Order> {
      */
     void batchDeliver(MultipartFile files);
 
-
     /**
      * 获取订单实际支付的总金额
      *
      * @param orderSn 订单sn
      * @return 金额
      */
-    Double getPaymentTotal(String orderSn);
+    BigDecimal getPaymentTotal(String orderSn);
 
     /**
      * 查询订单支付记录
@@ -309,6 +427,16 @@ public interface OrderService extends IService<Order> {
      * @return 订单支付记录分页
      */
     IPage<PaymentLog> queryPaymentLogs(IPage<PaymentLog> page, Wrapper<PaymentLog> queryWrapper);
+
+    /**
+     * 查询订单支付记录（由 service 内部构造查询条件）
+     *
+     * @param order    查询参数
+     * @param searchVO 查询条件
+     * @param pageVO   分页参数
+     * @return 订单支付记录分页
+     */
+    IPage<PaymentLog> queryPaymentLogs(Order order, SearchVO searchVO, PageVO pageVO);
 
     /**
      * 检查是否开始虚拟成团
@@ -321,19 +449,26 @@ public interface OrderService extends IService<Order> {
     boolean checkFictitiousOrder(String pintuanId, Integer requiredNum, Boolean fictitious);
 
     /**
-     * 订单部分发货
+     * 统一发货（整单 / 拆单 / 无需配送）
      *
-     * @param partDeliveryParamsDTO 参数
+     * @param params 发货参数
      * @return 订单
      */
-    Order partDelivery(PartDeliveryParamsDTO partDeliveryParamsDTO);
+    Order fulfillOrder(OrderFulfillParamsDTO params);
 
     /**
      * 卖家订单备注
      *
-     * @param orderSn 订单编号
-     * @param sellerRemark  卖家订单备注
+     * @param orderSn      订单编号
+     * @param sellerRemark 卖家订单备注
      * @return 订单
      */
     Order updateSellerRemark(String orderSn, String sellerRemark);
+
+    /**
+     * 直播订单统计
+     *
+     * @param liveRoomVO 直播房间VO
+     */
+    void countLiveOrderData(@RequestBody LiveRoomVO liveRoomVO);
 }

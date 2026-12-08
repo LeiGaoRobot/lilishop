@@ -1,5 +1,6 @@
 package cn.lili.modules.payment.kit.params.impl;
 
+import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.json.JSONUtil;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
@@ -17,8 +18,8 @@ import cn.lili.modules.payment.kit.params.dto.CashierParam;
 import cn.lili.modules.system.entity.dto.BaseSetting;
 import cn.lili.modules.system.entity.enums.SettingEnum;
 import cn.lili.modules.system.service.SettingService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -32,24 +33,15 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class TradeCashier implements CashierExecute {
 
-    /**
-     * 交易
-     */
-    @Autowired
-    private TradeService tradeService;
-    /**
-     * 订单
-     */
-    @Autowired
-    private OrderService orderService;
-    /**
-     * 设置
-     */
-    @Autowired
-    private SettingService settingService;
-
+    /** 交易服务 */
+    private final TradeService tradeService;
+    /** 订单服务 */
+    private final OrderService orderService;
+    /** 系统设置服务 */
+    private final SettingService settingService;
 
     @Override
     public CashierEnum cashierEnum() {
@@ -94,6 +86,9 @@ public class TradeCashier implements CashierExecute {
             cashierParam.setDetail(subject);
 
             cashierParam.setCreateTime(trade.getCreateTime());
+            if (!orders.isEmpty()) {
+                cashierParam.setOrderPromotionType(orders.get(0).getOrderPromotionType());
+            }
             return cashierParam;
         }
 
@@ -106,7 +101,8 @@ public class TradeCashier implements CashierExecute {
         if (paymentSuccessParams.getPayParam().getOrderType().equals(CashierEnum.TRADE.name())) {
             tradeService.payTrade(paymentSuccessParams.getPayParam().getSn(),
                     paymentSuccessParams.getPaymentMethod(),
-                    paymentSuccessParams.getReceivableNo());
+                    paymentSuccessParams.getReceivableNo(),
+                    paymentSuccessParams.getPrice());
             log.info("交易{}支付成功,方式{},流水号{},", paymentSuccessParams.getPayParam().getSn(),
                     paymentSuccessParams.getPaymentMethod(),
                     paymentSuccessParams.getReceivableNo());
@@ -125,5 +121,31 @@ public class TradeCashier implements CashierExecute {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean isSamePayment(PaymentSuccessParams paymentSuccessParams) {
+        PayParam payParam = paymentSuccessParams.getPayParam();
+        if (CashierEnum.TRADE.name().equals(payParam.getOrderType())) {
+            List<Order> orders = orderService.getByTradeSn(payParam.getSn());
+            if (orders != null && !orders.isEmpty()) {
+                return orders.stream().allMatch(order ->
+                        PayStatusEnum.PAID.name().equals(order.getPayStatus())
+                                && CharSequenceUtil.isNotEmpty(order.getReceivableNo())
+                                && order.getReceivableNo().equals(paymentSuccessParams.getReceivableNo())
+                                && paymentSuccessParams.getPaymentMethod() != null
+                                && paymentSuccessParams.getPaymentMethod().equals(order.getPaymentMethod()));
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void refundDuplicatePayment(PaymentSuccessParams paymentSuccessParams) {
+        PayParam payParam = paymentSuccessParams.getPayParam();
+        if (CashierEnum.TRADE.name().equals(payParam.getOrderType())) {
+            tradeService.refundDuplicatePayment(payParam.getSn(), paymentSuccessParams.getPaymentMethod(),
+                    paymentSuccessParams.getReceivableNo(), paymentSuccessParams.getPrice());
+        }
     }
 }

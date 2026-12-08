@@ -6,15 +6,15 @@ import cn.lili.modules.order.aftersale.entity.enums.ComplaintStatusEnum;
 import cn.lili.mybatis.BaseEntity;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonFormat;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
+import java.math.BigDecimal;
 import java.util.Date;
 
 /**
- * 订单交易投诉
+ * 售后交易投诉及发起时处理快照，兼容无售后关联的历史订单投诉。
  *
  * @author paulG
  * @since 2020/12/4
@@ -22,94 +22,109 @@ import java.util.Date;
 @EqualsAndHashCode(callSuper = true)
 @Data
 @TableName("li_order_complaint")
-@ApiModel(value = "订单交易投诉")
+@Schema(description = "订单交易投诉")
 public class OrderComplaint extends BaseEntity {
 
     private static final long serialVersionUID = 7185050229757228184L;
 
 
-    @ApiModelProperty(value = "投诉主题")
+    @Schema(description = "投诉主题")
     private String complainTopic;
 
-    @ApiModelProperty(value = "投诉内容")
+    @Schema(description = "投诉内容")
     private String content;
 
-    @ApiModelProperty(value = "投诉凭证图片")
+    @Schema(description = "投诉凭证图片")
     private String images;
 
     /**
      * @see ComplaintStatusEnum
      */
-    @ApiModelProperty(value = "交易投诉状态")
+    @Schema(description = "交易投诉状态")
     private String complainStatus;
 
-    @ApiModelProperty(value = "申诉商家内容")
+    @Schema(description = "申诉商家内容")
     private String appealContent;
 
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
-    @ApiModelProperty(value = "申诉商家时间")
+    @Schema(description = "申诉商家时间")
     private Date appealTime;
 
-    @ApiModelProperty(value = "申诉商家上传的图片")
+    @Schema(description = "申诉商家上传的图片")
     private String appealImages;
 
-    @ApiModelProperty(value = "订单号")
+    @Schema(description = "订单号")
     private String orderSn;
 
+    @Schema(description = "关联li_after_sale.sn；历史订单投诉为空，不追溯匹配售后")
+    private String afterSaleSn;
+
+    @Schema(description = "关联li_order_item.sn，由售后单确定；历史订单投诉为空")
+    private String orderItemSn;
+
+    @Schema(description = "发起时售后状态快照：REFUSE商家拒绝、SELLER_TERMINATION商家终止；历史投诉为空")
+    private String afterSaleStatus;
+
+    @Schema(description = "发起时商家审核或终止意见快照；后续售后操作不覆盖")
+    private String afterSaleRemark;
+
+    @Schema(description = "发起时售后申请退款金额快照，单位元；仅供争议处理，不作为退款指令")
+    private BigDecimal applyRefundPrice;
+
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
-    @ApiModelProperty(value = "下单时间")
+    @Schema(description = "下单时间")
     private Date orderTime;
 
-    @ApiModelProperty(value = "商品名称")
+    @Schema(description = "商品名称")
     private String goodsName;
 
-    @ApiModelProperty(value = "商品id")
+    @Schema(description = "商品id")
     private String goodsId;
 
-    @ApiModelProperty(value = "sku主键")
+    @Schema(description = "sku主键")
     private String skuId;
 
-    @ApiModelProperty(value = "商品价格")
-    private Double goodsPrice;
+    @Schema(description = "商品价格（元）")
+    private BigDecimal goodsPrice;
 
-    @ApiModelProperty(value = "商品图片")
+    @Schema(description = "商品图片")
     private String goodsImage;
 
-    @ApiModelProperty(value = "购买的商品数量")
+    @Schema(description = "新售后投诉为本次售后申请数量；历史订单投诉保持原购买数量口径")
     private Integer num;
 
-    @ApiModelProperty(value = "运费")
-    private Double freightPrice;
+    @Schema(description = "运费（元）")
+    private BigDecimal freightPrice;
 
-    @ApiModelProperty(value = "订单金额")
-    private Double orderPrice;
+    @Schema(description = "订单金额（元）")
+    private BigDecimal orderPrice;
 
-    @ApiModelProperty(value = "物流单号")
+    @Schema(description = "物流单号")
     private String logisticsNo;
 
-    @ApiModelProperty(value = "商家id")
+    @Schema(description = "商家id")
     private String storeId;
 
-    @ApiModelProperty(value = "商家名称")
+    @Schema(description = "商家名称")
     private String storeName;
 
-    @ApiModelProperty(value = "会员id")
+    @Schema(description = "客户id")
     private String memberId;
 
-    @ApiModelProperty(value = "会员名称")
+    @Schema(description = "客户名称")
     @Sensitive(strategy = SensitiveStrategy.PHONE)
     private String memberName;
 
-    @ApiModelProperty(value = "收货人")
+    @Schema(description = "收货人")
     private String consigneeName;
 
-    @ApiModelProperty(value = "收货地址")
+    @Schema(description = "收货地址")
     private String consigneeAddressPath;
 
-    @ApiModelProperty(value = "收货人手机")
+    @Schema(description = "收货人手机")
     private String consigneeMobile;
 
-    @ApiModelProperty(value = "仲裁结果")
+    @Schema(description = "仲裁结果")
     private String arbitrationResult;
 
 

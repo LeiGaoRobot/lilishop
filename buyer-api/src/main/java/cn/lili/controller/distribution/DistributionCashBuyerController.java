@@ -6,24 +6,29 @@ import cn.lili.common.enums.ResultUtil;
 import cn.lili.common.exception.ServiceException;
 import cn.lili.common.vo.PageVO;
 import cn.lili.common.vo.ResultMessage;
+import cn.lili.modules.distribution.entity.dos.Distribution;
 import cn.lili.modules.distribution.entity.dos.DistributionCash;
+import cn.lili.modules.distribution.entity.dos.DistributionWalletLog;
 import cn.lili.modules.distribution.service.DistributionCashService;
+import cn.lili.modules.distribution.service.DistributionService;
+import cn.lili.modules.distribution.service.DistributionWalletLogService;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiImplicitParam;
-import io.swagger.annotations.ApiImplicitParams;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.beans.factory.annotation.Autowired;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import springfox.documentation.annotations.ApiIgnore;
 
-import javax.validation.constraints.Max;
-import javax.validation.constraints.Min;
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+
+import java.math.BigDecimal;
 
 
 /**
@@ -33,43 +38,49 @@ import javax.validation.constraints.NotNull;
  * @since 2020/11/16 10:03 下午
  */
 @RestController
-@Api(tags = "买家端,分销商品佣金提现接口")
+@Tag(name = "买家端,分销商品佣金提现接口")
 @RequestMapping("/buyer/distribution/cash")
 @Validated
+@RequiredArgsConstructor
 public class DistributionCashBuyerController {
 
-    /**
-     * 分销佣金
-     */
-    @Autowired
-    private DistributionCashService distributionCashService;
-    /**
-     * 分销员提现
-     */
-    @Autowired
-    private DistributionCashService distributorCashService;
+    /** 分销佣金提现服务 */
+    private final DistributionCashService distributionCashService;
+    /** 分销员服务 */
+    private final DistributionService distributionService;
+    /** 分销钱包流水服务 */
+    private final DistributionWalletLogService walletLogService;
 
 
     @PreventDuplicateSubmissions
-    @ApiOperation(value = "分销员提现")
-    @ApiImplicitParams({
-            @ApiImplicitParam(name = "price", value = "申请金额", required = true, paramType = "query", dataType = "double")
+    @Operation(summary = "分销员提现")
+    @Parameters({
+            @Parameter(name = "price", description = "申请金额", required = true)
     })
     @PostMapping
     public ResultMessage<Object> cash(@Validated @Max(value = 9999, message = "提现金额单次最多允许提现9999元")
                                           @Min(value = 1, message = "提现金额单次最少提现金额为1元")
-                                          @NotNull @ApiIgnore Double price) {
+                                          @NotNull BigDecimal price) {
         if (Boolean.TRUE.equals(distributionCashService.cash(price))) {
             return ResultUtil.success();
         }
         throw new ServiceException(ResultCode.ERROR);
     }
 
-    @ApiOperation(value = "分销员提现历史")
+    @Operation(summary = "分销员提现历史")
     @GetMapping
     public ResultMessage<IPage<DistributionCash>> casHistory(PageVO page) {
-        return ResultUtil.data(distributorCashService.getDistributionCash(page));
+        return ResultUtil.data(distributionCashService.getDistributionCash(page));
     }
 
+    @Operation(summary = "分销钱包流水分页")
+    @GetMapping("/walletLog")
+    public ResultMessage<IPage<DistributionWalletLog>> walletLog(PageVO page) {
+        Distribution distribution = distributionService.getDistribution();
+        if (distribution == null || distributionService.isRetreated(distribution.getMemberId())) {
+            return ResultUtil.data(null);
+        }
+        return ResultUtil.data(walletLogService.pageByDistribution(distribution.getId(), null, null, page));
+    }
 
 }

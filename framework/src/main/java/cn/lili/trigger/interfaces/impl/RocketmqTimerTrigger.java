@@ -2,16 +2,16 @@ package cn.lili.trigger.interfaces.impl;
 
 import cn.hutool.json.JSONUtil;
 import cn.lili.cache.Cache;
-import cn.lili.rocketmq.RocketmqSendCallbackBuilder;
+import cn.lili.message.MessageSendCallbackBuilder;
 import cn.lili.trigger.delay.queue.PromotionDelayQueue;
 import cn.lili.trigger.interfaces.TimeTrigger;
 import cn.lili.trigger.model.TimeTriggerMsg;
 import cn.lili.trigger.util.DelayQueueTools;
 import cn.lili.common.utils.DateUtil;
 import cn.lili.common.utils.StringUtils;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.rocketmq.spring.core.RocketMQTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
+import cn.lili.message.LiliMessageTemplate;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
@@ -24,13 +24,15 @@ import org.springframework.stereotype.Component;
  **/
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class RocketmqTimerTrigger implements TimeTrigger {
-    @Autowired
-    private RocketMQTemplate rocketMQTemplate;
-    @Autowired
-    private Cache<Integer> cache;
-    @Autowired
-    private PromotionDelayQueue promotionDelayQueue;
+
+    /** 消息发送模板 */
+    private final LiliMessageTemplate liliMessageTemplate;
+    /** 缓存服务 */
+    private final Cache<Integer> cache;
+    /** 促销延时队列 */
+    private final PromotionDelayQueue promotionDelayQueue;
 
 
     @Override
@@ -81,7 +83,7 @@ public class RocketmqTimerTrigger implements TimeTrigger {
         TimeTriggerMsg timeTriggerMsg = new TimeTriggerMsg(executorName, triggerTime, param, uniqueKey, topic);
         Message<TimeTriggerMsg> message = MessageBuilder.withPayload(timeTriggerMsg).build();
         log.info("延时任务发送信息：{}", message);
-        this.rocketMQTemplate.asyncSend(topic, message, RocketmqSendCallbackBuilder.commonCallback());
+        this.liliMessageTemplate.asyncSend(topic, message, MessageSendCallbackBuilder.commonCallback());
     }
 
     @Override

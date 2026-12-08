@@ -2,14 +2,15 @@ package cn.lili.modules.member.aop.interceptor;
 
 import cn.lili.modules.member.entity.dos.Member;
 import cn.lili.modules.member.entity.dos.MemberPointsHistory;
+import cn.lili.modules.member.entity.enums.PointSourceEnum;
 import cn.lili.modules.member.entity.enums.PointTypeEnum;
 import cn.lili.modules.member.service.MemberPointsHistoryService;
 import cn.lili.modules.member.service.MemberService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.After;
 import org.aspectj.lang.annotation.Aspect;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -21,13 +22,14 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Aspect
 @Component
+@RequiredArgsConstructor
 public class PointLogInterceptor {
 
-    @Autowired
-    private MemberPointsHistoryService memberPointsHistoryService;
+    /** 客户积分历史服务 */
+    private final MemberPointsHistoryService memberPointsHistoryService;
 
-    @Autowired
-    private MemberService memberService;
+    /** 客户服务 */
+    private final MemberService memberService;
 
     @After("@annotation(cn.lili.modules.member.aop.annotation.PointLogPoint)")
     public void doAfter(JoinPoint pjp) {
@@ -44,7 +46,7 @@ public class PointLogInterceptor {
             if (obj[1] != null) {
                 type = obj[1].toString();
             }
-            // 会员ID
+            // 客户ID
             String memberId = "";
             if (obj[2] != null) {
                 memberId = obj[2].toString();
@@ -54,7 +56,7 @@ public class PointLogInterceptor {
                 return;
             }
 
-            //根据会员id查询会员信息
+            //根据客户id查询客户信息
             Member member = memberService.getById(memberId);
             if (member != null) {
                 MemberPointsHistory memberPointsHistory = new MemberPointsHistory();
@@ -71,6 +73,12 @@ public class PointLogInterceptor {
 
                 memberPointsHistory.setPoint(member.getPoint());
                 memberPointsHistory.setContent(obj[3] == null ? "" : obj[3].toString());
+                // 积分来源：第5个参数（可选），缺省 UNKNOWN
+                String pointSource = PointSourceEnum.UNKNOWN.name();
+                if (obj.length > 4 && obj[4] != null) {
+                    pointSource = obj[4].toString();
+                }
+                memberPointsHistory.setPointSource(pointSource);
                 memberPointsHistory.setCreateBy("系统");
                 memberPointsHistoryService.save(memberPointsHistory);
             }

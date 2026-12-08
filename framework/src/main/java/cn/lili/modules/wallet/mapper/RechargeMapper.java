@@ -1,5 +1,7 @@
 package cn.lili.modules.wallet.mapper;
 
+import java.math.BigDecimal;
+
 import cn.lili.modules.order.order.entity.vo.PaymentLog;
 import cn.lili.modules.wallet.entity.dos.Recharge;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
@@ -18,11 +20,11 @@ public interface RechargeMapper extends BaseMapper<Recharge> {
 
 
     /**
-     * 获取会员预存款
+     * 获取客户预存款
      *
-     * @return 会员预存款
+     * @return 客户预存款
      */
     @Select("SELECT COALESCE(SUM(recharge_money), 0) FROM li_recharge ${ew.customSqlSegment}")
-    Double getRecharge(@Param(Constants.WRAPPER) Wrapper<Recharge> queryWrapper);
+    BigDecimal getRecharge(@Param(Constants.WRAPPER) Wrapper<Recharge> queryWrapper);
 
 }

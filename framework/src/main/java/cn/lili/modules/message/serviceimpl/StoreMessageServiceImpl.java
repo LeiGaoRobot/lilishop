@@ -1,8 +1,8 @@
 package cn.lili.modules.message.serviceimpl;
 
-
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.lili.common.enums.ResultCode;
+import cn.lili.common.exception.ServiceException;
 import cn.lili.common.security.context.UserContext;
 import cn.lili.common.vo.PageVO;
 import cn.lili.modules.message.entity.dos.StoreMessage;
@@ -12,8 +12,7 @@ import cn.lili.modules.message.service.StoreMessageService;
 import cn.lili.mybatis.util.PageUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import org.elasticsearch.ResourceNotFoundException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -25,21 +24,28 @@ import java.util.List;
  * @since 2020/11/17 3:48 下午
  */
 @Service
-public class StoreMessageServiceImpl extends ServiceImpl<StoreMessageMapper, StoreMessage> implements StoreMessageService {
+@RequiredArgsConstructor
+public class StoreMessageServiceImpl implements StoreMessageService {
+
+    /** 店铺站内信存储层 */
+    private final StoreMessageMapper storeMessageMapper;
+
+    @Override
+    public StoreMessage getById(String id) {
+        return storeMessageMapper.selectById(id);
+    }
 
     @Override
     public boolean deleteByMessageId(String messageId) {
-        StoreMessage storeMessage = this.getById(messageId);
+        StoreMessage storeMessage = storeMessageMapper.selectById(messageId);
         if (storeMessage != null) {
-            return this.removeById(messageId);
+            return storeMessageMapper.deleteById(messageId) > 0;
         }
         return false;
-
     }
 
     @Override
     public IPage<StoreMessage> getPage(StoreMessageQueryVO storeMessageQueryVO, PageVO pageVO) {
-
         QueryWrapper<StoreMessage> queryWrapper = new QueryWrapper<>();
         //消息id查询
         if (CharSequenceUtil.isNotEmpty(storeMessageQueryVO.getMessageId())) {
@@ -54,25 +60,30 @@ public class StoreMessageServiceImpl extends ServiceImpl<StoreMessageMapper, Sto
             queryWrapper.eq("status", storeMessageQueryVO.getStatus());
         }
         queryWrapper.orderByDesc("status");
-        return this.baseMapper.queryByParams(PageUtil.initPage(pageVO), queryWrapper);
-
+        return storeMessageMapper.queryByParams(PageUtil.initPage(pageVO), queryWrapper);
     }
 
     @Override
     public boolean save(List<StoreMessage> messages) {
-        return saveBatch(messages);
+        if (messages == null || messages.isEmpty()) {
+            return true;
+        }
+        for (StoreMessage message : messages) {
+            storeMessageMapper.insert(message);
+        }
+        return true;
     }
 
     @Override
     public boolean editStatus(String status, String id) {
-        StoreMessage storeMessage = this.getById(id);
+        StoreMessage storeMessage = storeMessageMapper.selectById(id);
         if (storeMessage != null) {
             //校验权限
-            if (!storeMessage.getStoreId().equals(UserContext.getCurrentUser().getStoreId())) {
-                throw new ResourceNotFoundException(ResultCode.USER_AUTHORITY_ERROR.message());
+            if (!storeMessage.getStoreId().equals(UserContext.requireCurrentStoreId())) {
+                throw new ServiceException(ResultCode.USER_AUTHORITY_ERROR.message());
             }
             storeMessage.setStatus(status);
-            return this.updateById(storeMessage);
+            return storeMessageMapper.updateById(storeMessage) > 0;
         }
         return false;
     }

@@ -7,8 +7,8 @@ import cn.lili.modules.promotion.entity.dto.search.SeckillSearchParams;
 import cn.lili.modules.promotion.entity.vos.SeckillApplyVO;
 import cn.lili.modules.promotion.entity.vos.SeckillGoodsVO;
 import cn.lili.modules.promotion.entity.vos.SeckillTimelineVO;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;
 
@@ -18,8 +18,15 @@ import java.util.List;
  * @author Chopper
  * @since 2020/11/18 9:45 上午
  */
-public interface SeckillApplyService extends IService<SeckillApply> {
+public interface SeckillApplyService {
 
+    /**
+     * 根据 ID 查询秒杀申请。
+     *
+     * @param id 秒杀申请 ID
+     * @return 秒杀申请，不存在时返回 null
+     */
+    SeckillApply getById(String id);
 
     /**
      * 获取当天秒杀活动信息列表（时刻及对应时刻下的商品）
@@ -84,7 +91,7 @@ public interface SeckillApplyService extends IService<SeckillApply> {
     /**
      * 批量删除秒杀活动商品
      *
-     * @param seckillId 秒杀活动活动id
+     * @param seckillId 秒杀活动id
      * @param id        秒杀活动商品
      */
     void removeSeckillApply(String seckillId, String id);

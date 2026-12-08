@@ -1,11 +1,13 @@
 package cn.lili.modules.wallet.entity.dto;
 
-import io.swagger.annotations.ApiModelProperty;
+import java.math.BigDecimal;
+
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
 /**
- * 会员余额变动模型
+ * 客户余额变动模型
  *
  * @author Chopper
  * @version v1.0
@@ -15,16 +17,13 @@ import lombok.Data;
 @AllArgsConstructor
 public class MemberWalletUpdateDTO {
 
-    @ApiModelProperty(value = "变动金额")
-    private Double money;
-    @ApiModelProperty(value = "变动会员id")
+    @Schema(description = "变动金额，单位元，必须为正数且可精确表示到分，由钱包服务统一校验")
+    private BigDecimal money;
+    @Schema(description = "变动客户id")
     private String memberId;
-    @ApiModelProperty(value = "日志详情")
+    @Schema(description = "日志详情")
     private String detail;
 
-    /**
-     * @see cn.lili.modules.wallet.entity.enums.DepositServiceTypeEnum
-     */
-    @ApiModelProperty(value = "变动业务原因")
+    @Schema(description = "变动业务原因")
     private String serviceType;
 }

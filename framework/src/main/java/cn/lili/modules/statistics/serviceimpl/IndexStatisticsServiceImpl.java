@@ -5,6 +5,9 @@ import cn.hutool.core.date.DateTime;
 import cn.lili.common.security.context.UserContext;
 import cn.lili.common.security.enums.UserEnums;
 import cn.lili.common.utils.BeanUtil;
+import cn.lili.modules.appointment.entity.dos.AppointmentWorkOrder;
+import cn.lili.modules.appointment.entity.enums.AppointmentWorkOrderStatusEnum;
+import cn.lili.modules.appointment.mapper.AppointmentWorkOrderMapper;
 import cn.lili.modules.goods.entity.enums.GoodsAuthEnum;
 import cn.lili.modules.goods.entity.enums.GoodsStatusEnum;
 import cn.lili.modules.order.order.entity.enums.FlowTypeEnum;
@@ -14,19 +17,24 @@ import cn.lili.modules.statistics.entity.dto.GoodsStatisticsQueryParam;
 import cn.lili.modules.statistics.entity.dto.StatisticsQueryParam;
 import cn.lili.modules.statistics.entity.enums.SearchTypeEnum;
 import cn.lili.modules.statistics.entity.vo.*;
+import cn.lili.modules.statistics.mapper.MemberStatisticsMapper;
 import cn.lili.modules.statistics.service.*;
 import cn.lili.modules.statistics.util.StatisticsDateUtil;
 import cn.lili.modules.store.entity.enums.BillStatusEnum;
+import cn.lili.modules.wallet.entity.dos.MemberWithdrawApply;
+import cn.lili.modules.wallet.entity.enums.WithdrawStatusEnum;
+import cn.lili.modules.wallet.mapper.MemberWithdrawApplyMapper;
+
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * 首页统计数据业务层实现
@@ -35,68 +43,39 @@ import java.util.Objects;
  * @since 2020/12/15 17:57
  */
 @Service
+@RequiredArgsConstructor
 public class IndexStatisticsServiceImpl implements IndexStatisticsService {
 
-    /**
-     * 订单统计
-     */
-    @Autowired
-    private OrderStatisticsService orderStatisticsService;
-    /**
-     * 会员统计
-     */
-    @Autowired
-    private MemberStatisticsService memberStatisticsService;
-    /**
-     * 商品统计
-     */
-    @Autowired
-    private GoodsStatisticsService goodsStatisticsService;
-    /**
-     * 商品统计
-     */
-    @Autowired
-    private StoreFlowStatisticsService storeFlowStatisticsService;
-    /**
-     * 店铺
-     */
-    @Autowired
-    private StoreStatisticsService storeStatisticsService;
-    /**
-     * 店铺
-     */
-    @Autowired
-    private MemberEvaluationStatisticsService memberEvaluationStatisticsService;
-    /**
-     * 售后
-     */
-    @Autowired
-    private AfterSaleStatisticsService afterSaleStatisticsService;
-    /**
-     * 投诉
-     */
-    @Autowired
-    private OrderComplaintStatisticsService orderComplaintStatisticsService;
-    /**
-     * 分销员提现
-     */
-    @Autowired
-    private DistributionCashStatisticsService distributionCashStatisticsService;
-    /**
-     * 平台PV统计
-     */
-    @Autowired
-    private PlatformViewService platformViewService;
-    /**
-     * 结算单
-     */
-    @Autowired
-    private BillStatisticsService billStatisticsService;
-    /**
-     * 秒杀活动
-     */
-    @Autowired
-    private SeckillStatisticsService seckillStatisticsService;
+    /** 订单统计服务 */
+    private final OrderStatisticsService orderStatisticsService;
+    /** 会员统计服务 */
+    private final MemberStatisticsService memberStatisticsService;
+    /** 会员统计数据访问层 */
+    private final MemberStatisticsMapper memberStatisticsMapper;
+    /** 商品统计服务 */
+    private final GoodsStatisticsService goodsStatisticsService;
+    /** 店铺流水统计服务 */
+    private final StoreFlowStatisticsService storeFlowStatisticsService;
+    /** 店铺统计服务 */
+    private final StoreStatisticsService storeStatisticsService;
+    /** 会员评价统计服务 */
+    private final MemberEvaluationStatisticsService memberEvaluationStatisticsService;
+    /** 售后统计服务 */
+    private final AfterSaleStatisticsService afterSaleStatisticsService;
+    /** 交易投诉统计服务 */
+    private final OrderComplaintStatisticsService orderComplaintStatisticsService;
+    /** 分销提现统计服务 */
+    private final DistributionCashStatisticsService distributionCashStatisticsService;
+    /** 平台流量统计服务 */
+    private final PlatformViewService platformViewService;
+    /** 结算单统计服务 */
+    private final BillStatisticsService billStatisticsService;
+    /** 秒杀统计服务 */
+    private final SeckillStatisticsService seckillStatisticsService;
+    /** 预约工单数据访问层 */
+    private final AppointmentWorkOrderMapper appointmentWorkOrderMapper;
+    /** 会员提现申请数据访问层 */
+    private final MemberWithdrawApplyMapper memberWithdrawApplyMapper;
 
     @Override
     public IndexNoticeVO indexNotice() {
@@ -114,6 +93,13 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
         indexNoticeVO.setDistributionCash(distributionCashStatisticsService.newDistributionCash());
         //待处理商家结算
         indexNoticeVO.setWaitPayBill(billStatisticsService.billNum(BillStatusEnum.CHECK));
+        //未完成预约工单
+        indexNoticeVO.setAppointmentWorkOrder(appointmentWorkOrderMapper.selectCount(Wrappers.<AppointmentWorkOrder>lambdaQuery()
+                .eq(AppointmentWorkOrder::getDeleteFlag, false)
+                .in(AppointmentWorkOrder::getServiceStatus, AppointmentWorkOrderStatusEnum.unfinishedNames())));
+        //待审核会员提现申请
+        indexNoticeVO.setBalanceCash(memberWithdrawApplyMapper.selectCount(Wrappers.<MemberWithdrawApply>lambdaQuery()
+                .eq(MemberWithdrawApply::getApplyStatus, WithdrawStatusEnum.APPLY.name())));
         return indexNoticeVO;
     }
 
@@ -125,7 +111,7 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
 
         //获取总订单数量
         indexStatisticsVO.setOrderNum(orderStatisticsService.orderNum(null));
-        //获取总会员数量
+        //获取总客户数量
         indexStatisticsVO.setMemberNum(memberStatisticsService.getMemberCount());
         //获取总上架商品数量
         indexStatisticsVO.setGoodsNum(goodsStatisticsService.goodsNum(GoodsStatusEnum.UPPER, GoodsAuthEnum.PASS));
@@ -137,9 +123,9 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
         //今日下单数
         indexStatisticsVO.setTodayOrderNum(map.get("num") == null ? 0L : Long.parseLong(map.get("num").toString()));
         //今日下单金额
-        indexStatisticsVO.setTodayOrderPrice(map.get("price") == null ? 0D : Double.parseDouble(map.get("price").toString()));
+        indexStatisticsVO.setTodayOrderPrice(map.get("price") == null ? BigDecimal.ZERO : new BigDecimal(map.get("price").toString()));
 
-        //今日新增会员数量
+        //今日新增客户数量
         indexStatisticsVO.setTodayMemberNum(memberStatisticsService.todayMemberNum());
         //今日新增商品数量
         indexStatisticsVO.setTodayGoodsNum(goodsStatisticsService.todayUpperNum());
@@ -177,7 +163,7 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
     @Override
     public StoreIndexStatisticsVO storeIndexStatistics() {
 
-        String storeId = Objects.requireNonNull(UserContext.getCurrentUser()).getStoreId();
+        String storeId = UserContext.requireCurrentStoreId();
         StoreIndexStatisticsVO storeIndexStatisticsVO = new StoreIndexStatisticsVO();
 
         //商品总数量
@@ -185,7 +171,7 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
         //订单总数量、订单总金额
         Map<String, Object> map = storeFlowStatisticsService.getOrderStatisticsPrice();
         storeIndexStatisticsVO.setOrderNum(Convert.toInt(map.get("num").toString()));
-        storeIndexStatisticsVO.setOrderPrice(map.get("price") != null ? Double.parseDouble(map.get("price").toString()) : 0.0);
+        storeIndexStatisticsVO.setOrderPrice(map.get("price") != null ? new BigDecimal(map.get("price").toString()) : BigDecimal.ZERO);
         storeIndexStatisticsVO.setAlertQuantityNum(goodsStatisticsService.alertQuantityNum());
         //访问量
         StatisticsQueryParam queryParam = new StatisticsQueryParam();
@@ -200,6 +186,8 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
         storeIndexStatisticsVO.setUnDeliveredOrder(orderStatisticsService.orderNum(OrderStatusEnum.UNDELIVERED.name()));
         //待收货订单数量
         storeIndexStatisticsVO.setDeliveredOrder(orderStatisticsService.orderNum(OrderStatusEnum.DELIVERED.name()));
+        //待核验订单数量
+        storeIndexStatisticsVO.setWaitCheckOrder(orderStatisticsService.orderNum(OrderStatusEnum.TAKE.name()));
         //待自提数量
         storeIndexStatisticsVO.setSelfPickNum(orderStatisticsService.orderNum(OrderStatusEnum.STAY_PICKED_UP.name()));
         //待处理退货数量
@@ -251,6 +239,39 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
         return storeFlowStatisticsService.getStoreStatisticsData(page, queryWrapper);
     }
 
+    @Override
+    public List<DataTrendVO> dataTrend(StatisticsQueryParam statisticsQueryParam) {
+        List<TradeTrendVO> tradeTrends = orderStatisticsService.tradeTrend(statisticsQueryParam);
+        Date[] dates = StatisticsDateUtil.getDateArray(statisticsQueryParam);
+        QueryWrapper memberQw = Wrappers.query();
+        memberQw.between("create_time", dates[0], dates[1]);
+        memberQw.eq("disabled", true);
+        memberQw.groupBy("DATE_FORMAT(create_time,'%Y-%m-%d')");
+        List<Map<String, Object>> memberGroup = memberStatisticsMapper.groupNewMemberByDay(memberQw);
+        Map<String, Long> memberMap = new java.util.HashMap<>();
+        if (memberGroup != null) {
+            for (Map<String, Object> row : memberGroup) {
+                if (row.get("day") != null) {
+                    memberMap.put(row.get("day").toString(),
+                            row.get("num") == null ? 0L : Long.parseLong(row.get("num").toString()));
+                }
+            }
+        }
+        List<DataTrendVO> result = new java.util.ArrayList<>();
+        if (tradeTrends != null) {
+            for (TradeTrendVO trade : tradeTrends) {
+                DataTrendVO vo = new DataTrendVO();
+                vo.setDate(trade.getDate());
+                vo.setTurnover(trade.getPaymentAmount());
+                vo.setOrderNum(trade.getPaymentOrderNum());
+                String key = cn.hutool.core.date.DateUtil.formatDate(trade.getDate());
+                vo.setMemberNum(memberMap.getOrDefault(key, 0L));
+                result.add(vo);
+            }
+        }
+        return result;
+    }
+
 
     /**
      * 获取当月查询参数
@@ -276,7 +297,7 @@ public class IndexStatisticsServiceImpl implements IndexStatisticsService {
 
         //如果登录是商家的账号，获取商家相关统计内容
         if (UserContext.getCurrentUser().getRole().equals(UserEnums.STORE)) {
-            goodsStatisticsQueryParam.setStoreId(UserContext.getCurrentUser().getStoreId());
+            goodsStatisticsQueryParam.setStoreId(UserContext.requireCurrentStoreId());
         }
         DateTime dateTime = new DateTime();
         goodsStatisticsQueryParam.setYear(dateTime.year());

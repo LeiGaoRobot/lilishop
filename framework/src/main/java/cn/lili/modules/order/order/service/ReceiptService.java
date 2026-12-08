@@ -3,9 +3,12 @@ package cn.lili.modules.order.order.service;
 import cn.lili.common.vo.PageVO;
 import cn.lili.modules.order.order.entity.dos.Receipt;
 import cn.lili.modules.order.order.entity.dto.OrderReceiptDTO;
+import cn.lili.modules.order.order.entity.dto.ReceiptInvoicingDTO;
 import cn.lili.modules.order.order.entity.dto.ReceiptSearchParams;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
+
+import java.util.Collection;
 
 /**
  * 发票业务层
@@ -13,8 +16,31 @@ import com.baomidou.mybatisplus.extension.service.IService;
  * @author Bulbasaur
  * @since 2020/11/17 7:37 下午
  */
-public interface ReceiptService extends IService<Receipt> {
+public interface ReceiptService {
 
+    /**
+     * 根据主键查询发票
+     *
+     * @param id 主键ID
+     * @return 发票信息
+     */
+    Receipt getById(String id);
+
+    /**
+     * 批量保存发票记录
+     *
+     * @param entities 发票集合
+     * @return 是否保存成功
+     */
+    boolean saveBatch(Collection<Receipt> entities);
+
+    /**
+     * 按主键更新发票记录
+     *
+     * @param entity 发票实体
+     * @return 是否更新成功
+     */
+    boolean updateById(Receipt entity);
 
     /**
      * 根据条件获取发票信息列表
@@ -52,10 +78,9 @@ public interface ReceiptService extends IService<Receipt> {
     /**
      * 开具发票
      *
-     * @param receiptId 发票id
-     * @return
+     * @param receiptId           发票id
+     * @param receiptInvoicingDTO 开票参数
+     * @return 发票信息
      */
-    Receipt invoicing(String receiptId);
-
-
+    Receipt invoicing(String receiptId, ReceiptInvoicingDTO receiptInvoicingDTO);
 }

@@ -1,6 +1,6 @@
 package cn.lili.common.utils;
 
-import com.alibaba.fastjson.JSONObject;
+
 import com.xkcoding.http.HttpUtil;
 import com.xkcoding.http.config.HttpConfig;
 import com.xkcoding.http.support.HttpHeader;
@@ -9,11 +9,14 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.io.*;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.Map;
+
+import com.alibaba.fastjson2.JSON;
 
 /**
  * HTTP 工具类
@@ -152,90 +155,47 @@ public class HttpUtils {
      * @return
      */
     public static String doPostWithJson(String reqUrl, Map<String, String> jsonParameters) {
-
-        BufferedReader reader = null;
-        try {
-            //创建连接
-            URL url = new URL(reqUrl);
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-            connection.setDoOutput(true);
-            connection.setDoInput(true);
-            connection.setUseCaches(false);
-            connection.setInstanceFollowRedirects(true);
-            //设置请求方式
-            connection.setRequestMethod("POST");
-            //设置发送数据的格式
-            connection.setRequestProperty("Content-Type", "application/json");
-            connection.connect();
-            //一定要用BufferedReader 来接收响应， 使用字节来接收响应的方法是接收不到内容的
-            //utf-8编码
-            OutputStreamWriter out = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8);
-            out.append(JSONObject.toJSONString(jsonParameters));
-            out.flush();
-            out.close();
-            //读取响应
-            reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
-            String line;
-            String res = "";
-            while ((line = reader.readLine()) != null) {
-                res += line;
-            }
-            reader.close();
-
-            return res;
-        } catch (IOException e) {
-            log.error("post请求错误", e);
-        }
-        //自定义错误信息
-        return "error";
-
+        return doPostWithJson(reqUrl, (Object) jsonParameters);
     }
 
-    /**
-     * post携带json请求 静态方法
-     *
-     * @param reqUrl 请求地址
-     * @param object 对象
-     * @return
-     */
     public static String doPostWithJson(String reqUrl, Object object) {
-
-        BufferedReader reader = null;
+        HttpURLConnection urlConn = null;
         try {
-            //创建连接
-            URL url = new URL(reqUrl);
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-            connection.setDoOutput(true);
-            connection.setDoInput(true);
-            connection.setUseCaches(false);
-            connection.setInstanceFollowRedirects(true);
-            //设置请求方式
-            connection.setRequestMethod("POST");
-            //设置发送数据的格式
-            connection.setRequestProperty("Content-Type", "application/json");
-            connection.connect();
-            //一定要用BufferedReader 来接收响应， 使用字节来接收响应的方法是接收不到内容的
-            //utf-8编码
-            OutputStreamWriter out = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8);
-            out.append(JSONObject.toJSONString(object));
-            out.flush();
-            out.close();
-            //读取响应
-            reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
-            String line;
-            String res = "";
-            while ((line = reader.readLine()) != null) {
-                res += line;
+            urlConn = createJsonPostConnection(reqUrl);
+            byte[] body = JSON.toJSONString(object).getBytes(StandardCharsets.UTF_8);
+            try (OutputStream out = urlConn.getOutputStream()) {
+                out.write(body);
+                out.flush();
             }
-            reader.close();
-
-            return res;
-        } catch (IOException e) {
-            log.error("post错误", e);
+            return getContent(urlConn, StandardCharsets.UTF_8.name()).trim();
+        } catch (Exception e) {
+            log.error("请求异常", e);
+            try {
+                if (urlConn != null && urlConn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                    return getContent(urlConn, StandardCharsets.UTF_8.name());
+                }
+            } catch (Exception ex) {
+                log.error("请求异常", ex);
+            }
+        } finally {
+            if (urlConn != null) {
+                urlConn.disconnect();
+            }
         }
-        //自定义错误信息
-        return "error";
+        return null;
+    }
 
+    private static HttpURLConnection createJsonPostConnection(String reqUrl) throws IOException {
+        URL url = URI.create(reqUrl).toURL();
+        HttpURLConnection urlConn = (HttpURLConnection) url.openConnection();
+        urlConn.setRequestMethod("POST");
+        urlConn.setConnectTimeout(HTTP_CONN_TIMEOUT);
+        urlConn.setReadTimeout(HTTP_SOCKET_TIMEOUT);
+        urlConn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        urlConn.setRequestProperty("Accept", "application/json");
+        urlConn.setDoOutput(true);
+        urlConn.setDoInput(true);
+        return urlConn;
     }
 
     /**
@@ -253,7 +213,7 @@ public class HttpUtils {
         HttpURLConnection urlConn = null;
         try {
             String params = generatorParamString(parameters, encoding);
-            URL url = new URL(reqUrl);
+            URL url = URI.create(reqUrl).toURL();
             urlConn = (HttpURLConnection) url.openConnection();
             urlConn.setRequestMethod("POST");
             //（单位：毫秒）jdk
@@ -311,7 +271,7 @@ public class HttpUtils {
     public static String doGet(String link, String encoding, int connectTimeout, int readTimeout) {
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(link);
+            URL url = URI.create(link).toURL();
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(connectTimeout);
@@ -348,14 +308,14 @@ public class HttpUtils {
             for (Iterator<String> iter = parameters.keySet().iterator(); iter
                     .hasNext(); ) {
                 String name = iter.next();
-                String value = parameters.get(name);
+                String description = parameters.get(name);
                 params.append(name + "=");
                 try {
-                    params.append(URLEncoder.encode(value, encoding));
+                    params.append(URLEncoder.encode(description, encoding));
                 } catch (UnsupportedEncodingException e) {
                     throw new RuntimeException(e.getMessage(), e);
                 } catch (Exception e) {
-                    String message = String.format("'%s'='%s'", name, value);
+                    String message = String.format("'%s'='%s'", name, description);
                     throw new RuntimeException(message, e);
                 }
                 if (iter.hasNext()) {

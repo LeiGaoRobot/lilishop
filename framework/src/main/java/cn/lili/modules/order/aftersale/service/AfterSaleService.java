@@ -1,6 +1,5 @@
 package cn.lili.modules.order.aftersale.service;
 
-
 import cn.lili.modules.order.aftersale.entity.dos.AfterSale;
 import cn.lili.modules.order.aftersale.entity.dto.AfterSaleDTO;
 import cn.lili.modules.order.aftersale.entity.vo.AfterSaleApplyVO;
@@ -9,9 +8,10 @@ import cn.lili.modules.order.aftersale.entity.vo.AfterSaleSearchParams;
 import cn.lili.modules.order.aftersale.entity.vo.AfterSaleVO;
 import cn.lili.modules.store.entity.dto.StoreAfterSaleAddressDTO;
 import cn.lili.modules.system.entity.vo.Traces;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
 
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 
@@ -21,7 +21,7 @@ import java.util.List;
  * @author Chopper
  * @since 2020/11/17 7:36 下午
  */
-public interface AfterSaleService extends IService<AfterSale> {
+public interface AfterSaleService {
 
     /**
      * 分页查询售后信息
@@ -31,7 +31,12 @@ public interface AfterSaleService extends IService<AfterSale> {
      */
     IPage<AfterSaleVO> getAfterSalePages(AfterSaleSearchParams saleSearchParams);
 
-
+    /**
+     * 查询售后数量统计
+     *
+     * @param saleSearchParams 查询参数
+     * @return 售后数量统计
+     */
     AfterSaleNumVO getAfterSaleNumVO(AfterSaleSearchParams saleSearchParams);
 
     /**
@@ -54,7 +59,7 @@ public interface AfterSaleService extends IService<AfterSale> {
      * 获取申请售后页面信息
      *
      * @param sn 订单编号
-     * @return
+     * @return 申请售后页面信息
      */
     AfterSaleApplyVO getAfterSaleVO(String sn);
 
@@ -69,13 +74,13 @@ public interface AfterSaleService extends IService<AfterSale> {
     /**
      * 商家审核售后申请
      *
-     * @param afterSaleSn   售后编号
-     * @param serviceStatus 状态 PASS：审核通过，REFUSE：审核未通过
-     * @param remark        商家备注
+     * @param afterSaleSn       售后编号
+     * @param serviceStatus     状态 PASS：审核通过，REFUSE：审核未通过
+     * @param remark            商家备注
      * @param actualRefundPrice 退款金额
      * @return 售后
      */
-    AfterSale review(String afterSaleSn, String serviceStatus, String remark, Double actualRefundPrice);
+    AfterSale review(String afterSaleSn, String serviceStatus, String remark, BigDecimal actualRefundPrice);
 
     /**
      * 买家退货,物流填写
@@ -131,7 +136,6 @@ public interface AfterSaleService extends IService<AfterSale> {
      */
     AfterSale cancel(String afterSaleSn);
 
-
     /**
      * 根据售后单号获取店铺退货收货地址信息
      *
@@ -139,5 +143,4 @@ public interface AfterSaleService extends IService<AfterSale> {
      * @return 店铺退货收件地址
      */
     StoreAfterSaleAddressDTO getStoreAfterSaleAddressDTO(String sn);
-
 }

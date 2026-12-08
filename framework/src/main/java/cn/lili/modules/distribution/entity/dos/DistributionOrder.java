@@ -7,13 +7,14 @@ import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonFormat;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.format.annotation.DateTimeFormat;
 
+import java.math.BigDecimal;
 import java.util.Date;
 
 /**
@@ -23,9 +24,10 @@ import java.util.Date;
  * @since 2020-03-14 23:04:56
  */
 @Data
-@ApiModel(value = "分销订单")
+@Schema(description = "分销订单")
 @TableName("li_distribution_order")
 @NoArgsConstructor
+@EqualsAndHashCode(callSuper = false)
 public class DistributionOrder extends BaseIdEntity {
 
     private static final long serialVersionUID = 501799944909496507L;
@@ -34,59 +36,108 @@ public class DistributionOrder extends BaseIdEntity {
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
     @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     @TableField(fill = FieldFill.INSERT)
-    @ApiModelProperty(value = "创建时间", hidden = true)
+    @Schema(description = "创建时间", hidden = true)
     private Date createTime;
 
     /**
      * @see DistributionOrderStatusEnum
      */
-    @ApiModelProperty(value = "分销订单状态")
+    @Schema(description = "分销订单状态")
     private String distributionOrderStatus;
-    @ApiModelProperty(value = "购买会员的id")
+
+    @Schema(description = "购买客户的id")
     private String memberId;
-    @ApiModelProperty(value = "购买会员的名称")
+
+    @Schema(description = "购买客户的名称")
     private String memberName;
-    @ApiModelProperty(value = "分销员id")
+
+    @Schema(description = "一级分销员id")
     private String distributionId;
-    @ApiModelProperty(value = "分销员名称")
+
+    @Schema(description = "一级分销员名称")
     private String distributionName;
+
+    @Schema(description = "二级分销员id（邀请奖励受益人）")
+    private String inviteDistributionId;
+
+    @Schema(description = "二级分销员名称")
+    private String inviteDistributionName;
+
+    @Schema(description = "业绩归属分销员ID")
+    private String performanceDistributorId;
+
+    @Schema(description = "是否本行分销员自购")
+    private Boolean selfPurchase;
 
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
     @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @ApiModelProperty(value = "解冻日期")
+    @Schema(description = "支付成功时间")
+    private Date paymentTime;
+
+    @Schema(description = "本明细佣金池金额")
+    private BigDecimal commissionPool;
+
+    @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
+    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Schema(description = "解冻日期")
     private Date settleCycle;
-    @ApiModelProperty(value = "提成金额")
-    private Double rebate;
-    @ApiModelProperty(value = "退款金额")
-    private Double sellBackRebate;
-    @ApiModelProperty(value = "店铺id")
+
+    @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
+    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Schema(description = "佣金结算时间")
+    private Date settleTime;
+
+    @TableField("rebate")
+    @Schema(description = "一级分销佣金，单位元")
+    private BigDecimal directCommission;
+
+    @Schema(description = "二级邀请佣金，单位元")
+    private BigDecimal inviteCommission;
+
+    @Schema(description = "一级佣金退款冲回金额，单位元")
+    private BigDecimal sellBackRebate;
+
+    @Schema(description = "二级邀请佣金退款冲回金额，单位元")
+    private BigDecimal inviteSellBackRebate;
+
+    @Schema(description = "店铺id")
     private String storeId;
-    @ApiModelProperty(value = "店铺名称")
+
+    @Schema(description = "店铺名称")
     private String storeName;
-    @ApiModelProperty(value = "订单编号")
+
+    @Schema(description = "订单编号")
     private String orderSn;
-    @ApiModelProperty(value = "子订单编号")
+
+    @Schema(description = "子订单编号")
     private String orderItemSn;
-    @ApiModelProperty(value = "商品ID")
+
+    @Schema(description = "商品ID")
     private String goodsId;
-    @ApiModelProperty(value = "商品名称")
+
+    @Schema(description = "商品名称")
     private String goodsName;
-    @ApiModelProperty(value = "货品ID")
+
+    @Schema(description = "货品ID")
     private String skuId;
-    @ApiModelProperty(value = "规格")
+
+    @Schema(description = "规格")
     private String specs;
-    @ApiModelProperty(value = "图片")
+
+    @Schema(description = "图片")
     private String image;
-    @ApiModelProperty(value = "商品数量")
+
+    @Schema(description = "商品数量")
     private Integer num;
-    @ApiModelProperty(value = "退款商品数量")
+
+    @Schema(description = "退款商品数量")
     private Integer refundNum;
 
     public DistributionOrder(StoreFlow storeFlow) {
         distributionOrderStatus = DistributionOrderStatusEnum.NO_COMPLETED.name();
         memberId = storeFlow.getMemberId();
         memberName = storeFlow.getMemberName();
-        rebate = storeFlow.getDistributionRebate();
+        directCommission = storeFlow.getDistributionRebate();
         storeId = storeFlow.getStoreId();
         storeName = storeFlow.getStoreName();
         orderSn = storeFlow.getOrderSn();
@@ -97,8 +148,8 @@ public class DistributionOrder extends BaseIdEntity {
         specs = storeFlow.getSpecs();
         image = storeFlow.getImage();
         num = storeFlow.getNum();
-        refundNum=0;
-        sellBackRebate=0D;
+        refundNum = 0;
+        sellBackRebate = BigDecimal.ZERO;
+        inviteSellBackRebate = BigDecimal.ZERO;
     }
-
 }

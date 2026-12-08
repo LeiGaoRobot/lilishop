@@ -17,8 +17,8 @@ import cn.lili.modules.member.entity.vo.StoreUserMenuVO;
 import cn.lili.modules.member.service.ClerkService;
 import cn.lili.modules.member.service.StoreMenuRoleService;
 import cn.lili.modules.store.entity.dos.Store;
-import cn.lili.modules.store.service.StoreService;
-import org.springframework.beans.factory.annotation.Autowired;
+import cn.lili.modules.store.mapper.StoreMapper;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -28,30 +28,37 @@ import java.util.Map;
 
 /**
  * 商家token生成
+ * 店铺基础信息直接通过存储层读取，不依赖开店、审核等店铺业务服务。
  *
  * @author Chopper
  * @version v4.0
  * @since 2020/11/16 10:51
  */
 @Component
+@RequiredArgsConstructor
 public class StoreTokenGenerate extends AbstractTokenGenerate<Member> {
-    @Autowired
-    private StoreService storeService;
-    @Autowired
-    private TokenUtil tokenUtil;
-    @Autowired
-    private StoreMenuRoleService storeMenuRoleService;
-    @Autowired
-    private Cache cache;
-    @Autowired
-    private ClerkService clerkService;
+
+    /** 店铺数据访问层 */
+    private final StoreMapper storeMapper;
+
+    /** 令牌工具 */
+    private final TokenUtil tokenUtil;
+
+    /** 店铺菜单角色服务 */
+    private final StoreMenuRoleService storeMenuRoleService;
+
+    /** 缓存服务 */
+    private final Cache cache;
+
+    /** 店员服务 */
+    private final ClerkService clerkService;
 
     @Override
     public Token createToken(Member member, Boolean longTerm) {
         if (Boolean.FALSE.equals(member.getHaveStore())) {
             throw new ServiceException(ResultCode.STORE_NOT_OPEN);
         }
-        //根据会员id查询店员信息
+        //根据客户id查询店员信息
         Clerk clerk = clerkService.getClerkByMemberId(member.getId());
 
         if (clerk == null) {
@@ -65,7 +72,7 @@ public class StoreTokenGenerate extends AbstractTokenGenerate<Member> {
         //缓存权限列表
         cache.put(CachePrefix.PERMISSION_LIST.getPrefix(UserEnums.STORE) + member.getId(), this.permissionList(storeUserMenuVOS));
         //查询店铺信息
-        Store store = storeService.getById(clerk.getStoreId());
+        Store store = storeMapper.selectById(clerk.getStoreId());
         if (store == null) {
             throw new ServiceException(ResultCode.STORE_NOT_OPEN);
         }

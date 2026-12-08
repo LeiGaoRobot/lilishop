@@ -9,21 +9,29 @@ import cn.lili.modules.member.entity.vo.MemberEvaluationListVO;
 import cn.lili.modules.member.entity.vo.MemberEvaluationVO;
 import cn.lili.modules.member.entity.vo.StoreRatingVO;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;
 import java.util.Map;
 
 /**
- * 会员商品评价业务层
+ * 客户商品评价业务层
  *
  * @author Bulbasaur
  * @since 2020-02-25 14:10:16
  */
-public interface MemberEvaluationService extends IService<MemberEvaluation> {
+public interface MemberEvaluationService {
 
     /**
-     * 查询会员的评价分页列表
+     * 同步更新指定店铺下商品评价的店铺名称
+     *
+     * @param storeId   店铺ID
+     * @param storeName 新店铺名称
+     * @return 是否成功
+     */
+    boolean updateStoreName(String storeId, String storeName);
+
+    /**
+     * 查询客户的评价分页列表
      *
      * @param evaluationQueryParams 评价查询
      * @return 评价分页
@@ -39,7 +47,7 @@ public interface MemberEvaluationService extends IService<MemberEvaluation> {
     IPage<MemberEvaluationListVO> queryPage(EvaluationQueryParams evaluationQueryParams);
 
     /**
-     * 添加会员评价
+     * 添加客户评价
      * 1.检测用户是否重复评价
      * 2.获取评价相关信息添加评价
      * 3.修改子订单为已评价状态
@@ -52,10 +60,10 @@ public interface MemberEvaluationService extends IService<MemberEvaluation> {
     MemberEvaluationDTO addMemberEvaluation(MemberEvaluationDTO memberEvaluationDTO, Boolean isSelf);
 
     /**
-     * 根据ID查询会员评价
+     * 根据ID查询客户评价
      *
      * @param id 评价ID
-     * @return 会员评价
+     * @return 客户评价
      */
     MemberEvaluationVO queryById(String id);
 
@@ -64,9 +72,18 @@ public interface MemberEvaluationService extends IService<MemberEvaluation> {
      *
      * @param id     评价ID
      * @param status 状态
-     * @return 会员评价
+     * @return 客户评价
      */
     boolean updateStatus(String id, String status);
+
+    /**
+     * 更改评论置顶状态
+     *
+     * @param id  评价ID
+     * @param top 是否置顶
+     * @return 操作状态
+     */
+    boolean updateTop(String id, Boolean top);
 
     /**
      * 删除评论

@@ -1,8 +1,9 @@
 package cn.lili.modules.order.order.entity.dto;
 
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.math.BigDecimal;
 
 /**
  * 发票子内容
@@ -13,21 +14,21 @@ import lombok.Data;
 @Data
 public class ReceiptDTO {
 
-    @ApiModelProperty(value = "发票ID")
+    @Schema(description = "发票ID")
     private String receiptId;
 
-    @ApiModelProperty(value = "商品名称")
+    @Schema(description = "商品名称")
     private String goodsName;
 
-    @ApiModelProperty(value = "规格")
+    @Schema(description = "规格")
     private String specs;
 
-    @ApiModelProperty(value = "数量")
+    @Schema(description = "数量")
     private Integer num;
 
-    @ApiModelProperty(value = "单价")
-    private Double goodPrice;
+    @Schema(description = "单价（元）")
+    private BigDecimal goodPrice;
 
-    @ApiModelProperty(value = "小计")
-    private Double subtotal;
+    @Schema(description = "小计（元）")
+    private BigDecimal subtotal;
 }

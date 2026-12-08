@@ -5,7 +5,8 @@ import cn.hutool.json.JSONUtil;
 import cn.lili.common.enums.PromotionTypeEnum;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
-import cn.lili.common.properties.RocketmqCustomProperties;
+import cn.lili.common.properties.MessageTopicProperties;
+import cn.lili.common.vo.PageVO;
 import cn.lili.modules.goods.service.GoodsSkuService;
 import cn.lili.modules.member.entity.dos.Member;
 import cn.lili.modules.member.service.MemberService;
@@ -16,6 +17,7 @@ import cn.lili.modules.order.order.entity.enums.PayStatusEnum;
 import cn.lili.modules.order.order.service.OrderService;
 import cn.lili.modules.promotion.entity.dos.Pintuan;
 import cn.lili.modules.promotion.entity.dos.PromotionGoods;
+import cn.lili.modules.promotion.entity.dto.search.BasePromotionsSearchParams;
 import cn.lili.modules.promotion.entity.dto.search.PromotionGoodsSearchParams;
 import cn.lili.modules.promotion.entity.enums.PromotionsScopeTypeEnum;
 import cn.lili.modules.promotion.entity.enums.PromotionsStatusEnum;
@@ -24,15 +26,21 @@ import cn.lili.modules.promotion.entity.vos.PintuanShareVO;
 import cn.lili.modules.promotion.entity.vos.PintuanVO;
 import cn.lili.modules.promotion.mapper.PintuanMapper;
 import cn.lili.modules.promotion.service.PintuanService;
+import cn.lili.modules.promotion.service.PromotionConflictService;
 import cn.lili.modules.promotion.service.PromotionGoodsService;
+import cn.lili.modules.promotion.support.PromotionLifecycleSupport;
 import cn.lili.modules.promotion.tools.PromotionTools;
 import cn.lili.trigger.enums.DelayTypeEnums;
 import cn.lili.trigger.interfaces.TimeTrigger;
 import cn.lili.trigger.model.TimeExecuteConstant;
 import cn.lili.trigger.model.TimeTriggerMsg;
 import cn.lili.trigger.util.DelayQueueTools;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,47 +51,107 @@ import java.util.List;
  * @author Chopper
  * @since 2020/8/21
  */
+@Slf4j
 @Service
-public class PintuanServiceImpl extends AbstractPromotionsServiceImpl<PintuanMapper, Pintuan> implements PintuanService {
+@RequiredArgsConstructor
+public class PintuanServiceImpl implements PintuanService {
+
+    /** 拼团活动持久层 */
+    private final PintuanMapper pintuanMapper;
+
+    /** 促销生命周期支撑组件 */
+    private final PromotionLifecycleSupport promotionLifecycle;
+
+    /** 促销商品服务 */
+    private final PromotionGoodsService promotionGoodsService;
+
+    /** 促销冲突校验服务 */
+    private final PromotionConflictService promotionConflictService;
+
+    /** 商品规格服务 */
+    private final GoodsSkuService goodsSkuService;
+
+    /** 会员服务 */
+    private final MemberService memberService;
+
+    /** 订单服务 */
+    private final OrderService orderService;
+
+    /** 延时任务触发器 */
+    private final TimeTrigger timeTrigger;
+
+    /** 消息主题配置 */
+    private final MessageTopicProperties messageTopicProperties;
+
+    @Override
+    public Pintuan getById(String id) {
+        return promotionLifecycle.getById(pintuanMapper, id);
+    }
+
+    @Override
+    public List<Pintuan> list(Wrapper<Pintuan> queryWrapper) {
+        return promotionLifecycle.list(pintuanMapper, queryWrapper);
+    }
+
+    @Override
+    public long count(Wrapper<Pintuan> queryWrapper) {
+        return promotionLifecycle.count(pintuanMapper, queryWrapper);
+    }
+
+    @Override
+    public boolean updateById(Pintuan entity) {
+        return promotionLifecycle.updateById(pintuanMapper, entity);
+    }
+
+    @Override
+    public <S extends BasePromotionsSearchParams> IPage<Pintuan> pageFindAll(S searchParams, PageVO page) {
+        return promotionLifecycle.pageFindAll(pintuanMapper, searchParams, page);
+    }
+
+    @Override
+    public <S extends BasePromotionsSearchParams> List<Pintuan> listFindAll(S searchParams) {
+        return promotionLifecycle.listFindAll(pintuanMapper, searchParams);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean savePromotions(Pintuan promotions) {
+        return promotionLifecycle.savePromotions(pintuanMapper, this, promotions);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean updatePromotions(Pintuan promotions) {
+        return promotionLifecycle.updatePromotions(pintuanMapper, this, promotions);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean updateStatus(List<String> ids, Long startTime, Long endTime) {
+        return promotionLifecycle.updateStatus(pintuanMapper, this, ids, startTime, endTime);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean removePromotions(List<String> ids) {
+        return promotionLifecycle.removePromotions(pintuanMapper, this, ids);
+    }
+
+    @Override
+    public void checkPromotions(Pintuan promotions) {
+        promotionLifecycle.checkPromotions(this, promotions);
+    }
+
+    @Override
+    public void checkStatus(Pintuan promotions) {
+        promotionLifecycle.checkStatus(this, promotions);
+    }
 
     /**
-     * 促销商品
-     */
-    @Autowired
-    private PromotionGoodsService promotionGoodsService;
-    /**
-     * 规格商品
-     */
-    @Autowired
-    private GoodsSkuService goodsSkuService;
-    /**
-     * 会员
-     */
-    @Autowired
-    private MemberService memberService;
-    /**
-     * 订单
-     */
-    @Autowired
-    private OrderService orderService;
-
-    /**
-     * 延时任务
-     */
-    @Autowired
-    private TimeTrigger timeTrigger;
-
-    /**
-     * RocketMQ
-     */
-    @Autowired
-    private RocketmqCustomProperties rocketmqCustomProperties;
-
-    /**
-     * 获取当前拼团的会员
+     * 获取当前拼团的客户
      *
      * @param pintuanId 拼图id
-     * @return 当前拼团的会员列表
+     * @return 当前拼团的客户列表
      */
     @Override
     public List<PintuanMemberVO> getPintuanMember(String pintuanId) {
@@ -156,15 +224,9 @@ public class PintuanServiceImpl extends AbstractPromotionsServiceImpl<PintuanMap
         return pintuanShareVO;
     }
 
-    /**
-     * 更新促销商品信息
-     *
-     * @param promotions 促销实体
-     * @return 是否更新成功
-     */
     @Override
     public boolean updatePromotionsGoods(Pintuan promotions) {
-        boolean result = super.updatePromotionsGoods(promotions);
+        boolean result = promotionLifecycle.updatePromotionsGoods(this, promotions);
         if (!PromotionsStatusEnum.CLOSE.name().equals(promotions.getPromotionStatus())
                 && PromotionsScopeTypeEnum.PORTION_GOODS.name().equals(promotions.getScopeType())
                 && promotions instanceof PintuanVO) {
@@ -174,33 +236,17 @@ public class PintuanServiceImpl extends AbstractPromotionsServiceImpl<PintuanMap
                     promotions.getEndTime().getTime(),
                     promotions,
                     DelayQueueTools.wrapperUniqueKey(DelayTypeEnums.PINTUAN_ORDER, (promotions.getId())),
-                    rocketmqCustomProperties.getPromotionTopic());
-            //发送促销活动开始的延时任务
+                    messageTopicProperties.getPromotionTopic());
+            // 发送促销活动开始的延时任务
             this.timeTrigger.addDelay(timeTriggerMsg);
         }
         if (promotions.getEndTime() == null && promotions.getStartTime() == null) {
-            //过滤父级拼团订单，根据父级拼团订单分组
+            // 过滤父级拼团订单，根据父级拼团订单分组
             this.orderService.checkFictitiousOrder(promotions.getId(), promotions.getRequiredNum(), promotions.getFictitious());
         }
         return result;
     }
 
-    /**
-     * 更新促销信息到商品索引
-     *
-     * @param promotions 促销实体
-     */
-    @Override
-    public void updateEsGoodsIndex(Pintuan promotions) {
-        Pintuan pintuan = JSONUtil.parse(promotions).toBean(Pintuan.class);
-        super.updateEsGoodsIndex(pintuan);
-    }
-
-    /**
-     * 当前促销类型
-     *
-     * @return 当前促销类型
-     */
     @Override
     public PromotionTypeEnum getPromotionType() {
         return PromotionTypeEnum.PINTUAN;
@@ -239,6 +285,13 @@ public class PintuanServiceImpl extends AbstractPromotionsServiceImpl<PintuanMap
         }
     }
 
+    /**
+     * 统计拼团已参团与待成团人数并写入成员 VO。
+     *
+     * @param memberVO    拼团成员展示对象
+     * @param requiredNum 成团所需人数
+     * @param orderSn     团长订单号
+     */
     private void setMemberVONum(PintuanMemberVO memberVO, Integer requiredNum, String orderSn) {
         long count = this.orderService.queryCountByPromotion(PromotionTypeEnum.PINTUAN.name(), PayStatusEnum.PAID.name(), orderSn, orderSn);
         Order order = orderService.getBySn(orderSn);
@@ -266,13 +319,13 @@ public class PintuanServiceImpl extends AbstractPromotionsServiceImpl<PintuanMap
                     log.error("商品[" + promotionGood.getGoodsName() + "]不存在或处于不可售卖状态！");
                     throw new ServiceException("商品[" + promotionGood.getGoodsName() + "]不存在或处于不可售卖状态！");
                 }
+                promotionConflictService.checkSkuExclusiveConflict(PromotionTypeEnum.PINTUAN, promotionGood.getSkuId(),
+                        pintuan.getStartTime(), pintuan.getEndTime(), pintuan.getId(), promotionGood.getGoodsName());
                 //查询是否在同一时间段参与了拼团活动
-                Integer count = promotionGoodsService.findInnerOverlapPromotionGoods(PromotionTypeEnum.SECKILL.name(), promotionGood.getSkuId(), pintuan.getStartTime(), pintuan.getEndTime(), pintuan.getId());
-                //查询是否在同一时间段参与了限时抢购活动
-                count += promotionGoodsService.findInnerOverlapPromotionGoods(PromotionTypeEnum.PINTUAN.name(), promotionGood.getSkuId(), pintuan.getStartTime(), pintuan.getEndTime(), pintuan.getId());
+                Integer count = promotionGoodsService.findInnerOverlapPromotionGoods(PromotionTypeEnum.PINTUAN.name(), promotionGood.getSkuId(), pintuan.getStartTime(), pintuan.getEndTime(), pintuan.getId());
                 if (count > 0) {
-                    log.error("商品[" + promotionGood.getGoodsName() + "]已经在重叠的时间段参加了秒杀活动或拼团活动，不能参加拼团活动");
-                    throw new ServiceException("商品[" + promotionGood.getGoodsName() + "]已经在重叠的时间段参加了秒杀活动或拼团活动，不能参加拼团活动");
+                    log.error("商品[" + promotionGood.getGoodsName() + "]已经在重叠的时间段参加了拼团活动，不能参加拼团活动");
+                    throw new ServiceException("商品[" + promotionGood.getGoodsName() + "]已经在重叠的时间段参加了拼团活动，不能参加拼团活动");
                 }
             }
             PromotionGoodsSearchParams searchParams = new PromotionGoodsSearchParams();

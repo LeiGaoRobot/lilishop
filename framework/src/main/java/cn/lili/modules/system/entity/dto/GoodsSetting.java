@@ -1,6 +1,6 @@
 package cn.lili.modules.system.entity.dto;
 
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -15,25 +15,13 @@ import java.io.Serializable;
 public class GoodsSetting implements Serializable {
 
     private static final long serialVersionUID = -4132785717179910025L;
-    @ApiModelProperty(value = "是否开启商品审核")
+    @Schema(description = "是否开启商品审核")
     private Boolean goodsCheck;
 
-    @ApiModelProperty(value = "小图宽")
-    private Integer smallPictureWidth;
+    @Schema(description = "自营店商品是否需要审核；未配置时沿用商品审核设置")
+    private Boolean selfOperatedGoodsCheck;
 
-    @ApiModelProperty(value = "小图高")
-    private Integer smallPictureHeight;
-
-    @ApiModelProperty(value = "缩略图宽")
-    private Integer abbreviationPictureWidth;
-
-    @ApiModelProperty(value = "缩略图高")
-    private Integer abbreviationPictureHeight;
-
-    @ApiModelProperty(value = "原图宽")
-    private Integer originalPictureWidth;
-
-    @ApiModelProperty(value = "原图高")
-    private Integer originalPictureHeight;
+    @Schema(description = "前台商城列表是否仅展示有货SKU，true开启false关闭，未配置默认false；普通SKU库存须大于0，预约商品不按普通库存过滤")
+    private Boolean onlyInStock = false;
 
 }

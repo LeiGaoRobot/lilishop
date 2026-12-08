@@ -9,9 +9,9 @@ import cn.lili.modules.message.service.ShortLinkService;
 import cn.lili.modules.wechat.entity.dos.WechatMPMessage;
 import cn.lili.modules.wechat.service.WechatMPMessageService;
 import cn.lili.modules.wechat.util.WechatMpCodeUtil;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.beans.factory.annotation.Autowired;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,46 +27,47 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/buyer/passport/connect/miniProgram")
-@Api(tags = "买家端,小程序登录接口")
+@Tag(name = "买家端,小程序登录接口")
+@RequiredArgsConstructor
 public class MiniProgramBuyerController {
 
-    @Autowired
-    public ConnectService connectService;
-    @Autowired
-    public WechatMpCodeUtil wechatMpCodeUtil;
+    /** 第三方联合登录服务 */
+    private final ConnectService connectService;
+    /** 微信小程序码生成工具 */
+    private final WechatMpCodeUtil wechatMpCodeUtil;
+    /** 微信小程序订阅消息服务 */
     @SuppressWarnings("AlibabaLowerCamelCaseVariableNaming")
-    @Autowired
-    public WechatMPMessageService wechatMPMessageService;
-    @Autowired
-    public ShortLinkService shortLinkService;
+    private final WechatMPMessageService wechatMPMessageService;
+    /** 短链服务 */
+    private final ShortLinkService shortLinkService;
 
     @GetMapping("/auto-login")
-    @ApiOperation(value = "小程序自动登录")
+    @Operation(summary = "小程序自动登录")
     public ResultMessage<Token> autoLogin(@RequestHeader String uuid, WechatMPLoginParams params) {
         params.setUuid(uuid);
         return ResultUtil.data(this.connectService.miniProgramAutoLogin(params));
     }
 
     @GetMapping("/subscribeMessage")
-    @ApiOperation(value = "消息订阅")
+    @Operation(summary = "消息订阅")
     public ResultMessage<List<WechatMPMessage>> autoLogin() {
-        return ResultUtil.data(wechatMPMessageService.list());
+        return ResultUtil.data(wechatMPMessageService.listEnabled());
     }
 
     @GetMapping("/mp/unlimited")
-    @ApiOperation(value = "小程序二维码生成：不限制数量，但是限制长度，只能存放32为长度")
+    @Operation(summary = "小程序二维码生成：不限制数量，但是限制长度，只能存放32为长度")
     public ResultMessage<String> unlimited(String page, String scene) {
         return ResultUtil.data(wechatMpCodeUtil.createCode(page, scene));
     }
 
     @GetMapping("/mp/qrcode")
-    @ApiOperation(value = "小程序二维码生成:只适用于少量场景，多数场景需要unlimited接口实现")
+    @Operation(summary = "小程序二维码生成:只适用于少量场景，多数场景需要unlimited接口实现")
     public ResultMessage<String> qrcode(String page) {
         return ResultUtil.data(wechatMpCodeUtil.createQrCode(page));
     }
 
     @GetMapping("/mp/unlimited/scene")
-    @ApiOperation(value = "根据shortlink 获取页面参数")
+    @Operation(summary = "根据shortlink 获取页面参数")
     public ResultMessage<String> getScene(String id) {
         return ResultUtil.data(shortLinkService.getById(id).getOriginalParams());
     }

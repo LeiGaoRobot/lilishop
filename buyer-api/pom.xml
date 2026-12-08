@@ -17,12 +17,12 @@
             <artifactId>framework</artifactId>
             <version>${revision}</version>
         </dependency>
-
         <dependency>
-            <groupId>com.jfinal</groupId>
-            <artifactId>enjoy</artifactId>
-            <version>${enjoy.version}</version>
+            <groupId>cn.lili</groupId>
+            <artifactId>lilishop-plugin-oss-cloud</artifactId>
+            <version>${revision}</version>
         </dependency>
+
     </dependencies>
 
     <build>
@@ -30,6 +30,17 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <mainClass>cn.lili.BuyerApiApplication</mainClass>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>build-info</goal>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

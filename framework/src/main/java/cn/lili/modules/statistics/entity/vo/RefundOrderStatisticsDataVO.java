@@ -1,7 +1,9 @@
 package cn.lili.modules.statistics.entity.vo;
 
-import io.swagger.annotations.ApiModelProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+
+import java.math.BigDecimal;
 
 /**
  * 退款统计VO
@@ -12,21 +14,21 @@ import lombok.Data;
 @Data
 public class RefundOrderStatisticsDataVO {
 
-    @ApiModelProperty(value = "售后SN")
+    @Schema(description = "售后SN")
     private String refundSn;
 
-    @ApiModelProperty(value = "商家名称 ")
+    @Schema(description = "商家名称 ")
     private String storeName;
 
-    @ApiModelProperty(value = "会员名称")
+    @Schema(description = "客户名称")
     private String memberName;
 
-    @ApiModelProperty(value = "商品名称")
+    @Schema(description = "商品名称")
     private String name;
 
-    @ApiModelProperty(value = "规格内容")
+    @Schema(description = "规格内容")
     private String specs;
 
-    @ApiModelProperty(value = "实际退款金额")
-    private Double finalPrice;
+    @Schema(description = "实际退款金额（元）")
+    private BigDecimal finalPrice;
 }

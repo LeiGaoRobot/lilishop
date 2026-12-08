@@ -1,5 +1,6 @@
 package cn.lili.modules.payment.kit.params.impl;
 
+import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.json.JSONUtil;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
@@ -17,8 +18,8 @@ import cn.lili.modules.payment.kit.params.dto.CashierParam;
 import cn.lili.modules.system.entity.dto.BaseSetting;
 import cn.lili.modules.system.entity.enums.SettingEnum;
 import cn.lili.modules.system.service.SettingService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -31,17 +32,13 @@ import java.util.List;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class OrderCashier implements CashierExecute {
-    /**
-     * 订单
-     */
-    @Autowired
-    private OrderService orderService;
-    /**
-     * 设置
-     */
-    @Autowired
-    private SettingService settingService;
+
+    /** 订单服务 */
+    private final OrderService orderService;
+    /** 系统设置服务 */
+    private final SettingService settingService;
 
     @Override
     public CashierEnum cashierEnum() {
@@ -84,6 +81,7 @@ public class OrderCashier implements CashierExecute {
 
             cashierParam.setOrderSns(payParam.getSn());
             cashierParam.setCreateTime(order.getOrder().getCreateTime());
+            cashierParam.setOrderPromotionType(order.getOrder().getOrderPromotionType());
             return cashierParam;
         }
 
@@ -97,7 +95,8 @@ public class OrderCashier implements CashierExecute {
         if (payParam.getOrderType().equals(CashierEnum.ORDER.name())) {
             orderService.payOrder(payParam.getSn(),
                     paymentSuccessParams.getPaymentMethod(),
-                    paymentSuccessParams.getReceivableNo());
+                    paymentSuccessParams.getReceivableNo(),
+                    paymentSuccessParams.getPrice());
             log.info("订单{}支付成功,金额{},方式{}", payParam.getSn(),
                     paymentSuccessParams.getPaymentMethod(),
                     paymentSuccessParams.getReceivableNo());
@@ -115,5 +114,31 @@ public class OrderCashier implements CashierExecute {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean isSamePayment(PaymentSuccessParams paymentSuccessParams) {
+        PayParam payParam = paymentSuccessParams.getPayParam();
+        if (CashierEnum.ORDER.name().equals(payParam.getOrderType())) {
+            Order order = orderService.getBySn(payParam.getSn());
+            if (order != null && PayStatusEnum.PAID.name().equals(order.getPayStatus())) {
+                return CharSequenceUtil.isNotEmpty(order.getReceivableNo())
+                        && order.getReceivableNo().equals(paymentSuccessParams.getReceivableNo())
+                        && paymentSuccessParams.getPaymentMethod() != null
+                        && paymentSuccessParams.getPaymentMethod().equals(order.getPaymentMethod());
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void refundDuplicatePayment(PaymentSuccessParams paymentSuccessParams) {
+        PayParam payParam = paymentSuccessParams.getPayParam();
+        if (CashierEnum.ORDER.name().equals(payParam.getOrderType())) {
+            Order order = orderService.getBySn(payParam.getSn());
+            if (order != null) {
+                orderService.refundDuplicatePayment(order, paymentSuccessParams.getPaymentMethod(), paymentSuccessParams.getReceivableNo());
+            }
+        }
     }
 }

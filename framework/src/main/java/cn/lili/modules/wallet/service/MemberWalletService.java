@@ -1,25 +1,24 @@
 package cn.lili.modules.wallet.service;
 
-
 import cn.lili.modules.member.entity.dos.Member;
 import cn.lili.modules.wallet.entity.dos.MemberWallet;
 import cn.lili.modules.wallet.entity.dto.MemberWalletUpdateDTO;
 import cn.lili.modules.wallet.entity.vo.MemberWalletVO;
-import com.baomidou.mybatisplus.extension.service.IService;
 
 /**
- * 会员预存款业务层
+ * 客户预存款业务层
+ * 聚焦客户钱包余额账本、冻结额度与支付密码管理；提现申请与打款流程已归口至提现申请业务层。
  *
  * @author pikachu
  * @since 2020-02-25 14:10:16
  */
-public interface MemberWalletService extends IService<MemberWallet> {
+public interface MemberWalletService {
 
     /**
-     * 查询会员的预存款
+     * 查询客户的预存款
      *
-     * @param memberId 会员id
-     * @return 会员预存款VO
+     * @param memberId 客户id
+     * @return 客户预存款VO
      */
     MemberWalletVO getMemberWallet(String memberId);
 
@@ -66,42 +65,33 @@ public interface MemberWalletService extends IService<MemberWallet> {
     /**
      * 设置支付密码
      *
-     * @param member   会员id
+     * @param member   客户
      * @param password 支付密码
      */
     void setMemberWalletPassword(Member member, String password);
 
     /**
-     * 检查当前会员是否设置过预存款密码
+     * 检查当前客户是否设置过预存款密码
      *
      * @return 操作状态
      */
     Boolean checkPassword();
 
     /**
-     * 会员注册添加会员余额钱包
+     * 客户注册添加客户余额钱包
      *
-     * @param memberId   会员id
-     * @param memberName 会员名称
+     * @param memberId   客户id
+     * @param memberName 客户名称
      * @return 操作结果
      */
     MemberWallet save(String memberId, String memberName);
 
     /**
-     * 用户提现
+     * 根据客户ID获取钱包DO
      *
-     * @param price 提现金额
-     * @param realName 真实姓名
-     * @param connectNumber 第三方账号
-     * @return 是否提现成功
+     * @param memberId 客户ID
+     * @return 钱包信息（若不存在返回 null）
      */
-    Boolean applyWithdrawal(Double price, String realName, String connectNumber);
-
-    /**
-     * 提现公共方法
-     *
-     * @param withdrawApplyId 会员零钱提现Id
-     */
-    void withdrawal(String withdrawApplyId);
+    MemberWallet getMemberWalletDO(String memberId);
 
 }

@@ -5,9 +5,13 @@ import cn.lili.cache.Cache;
 import cn.lili.cache.CachePrefix;
 import cn.lili.common.enums.ResultCode;
 import cn.lili.common.exception.ServiceException;
-import cn.lili.common.properties.VerificationCodeProperties;
 import cn.lili.common.utils.StringUtils;
 import cn.lili.common.vo.SerializableStream;
+import cn.hutool.json.JSONUtil;
+import cn.lili.modules.system.entity.dos.Setting;
+import cn.lili.modules.system.entity.dto.VerificationSetting;
+import cn.lili.modules.system.entity.enums.SettingEnum;
+import cn.lili.modules.system.service.SettingService;
 import cn.lili.modules.verification.SliderImageUtil;
 import cn.lili.modules.verification.entity.dos.VerificationSource;
 import cn.lili.modules.verification.entity.dto.VerificationDTO;
@@ -15,11 +19,13 @@ import cn.lili.modules.verification.entity.enums.VerificationEnums;
 import cn.lili.modules.verification.entity.enums.VerificationSourceEnum;
 import cn.lili.modules.verification.service.VerificationService;
 import cn.lili.modules.verification.service.VerificationSourceService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
+import java.net.URI;
 import java.net.URL;
 import java.util.List;
 import java.util.Map;
@@ -34,17 +40,15 @@ import java.util.Random;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class VerificationServiceImpl implements VerificationService {
 
-    @Autowired
-    private VerificationSourceService verificationSourceService;
-
-
-    @Autowired
-    private VerificationCodeProperties verificationCodeProperties;
-
-    @Autowired
-    private Cache cache;
+    /** 验证码资源服务 */
+    private final VerificationSourceService verificationSourceService;
+    /** 缓存服务 */
+    private final Cache cache;
+    /** 系统设置服务（可选依赖） */
+    private final ObjectProvider<SettingService> settingServiceProvider;
 
     /**
      * 创建校验
@@ -80,18 +84,19 @@ public class VerificationServiceImpl implements VerificationService {
                 sliderNum - 1 : sliderNum + 1).getResource();
 
         try {
+            VerificationSetting verificationSetting = getVerificationSetting();
             //获取缓存中的资源
             SerializableStream originalFile = getInputStream(originalResource);
             SerializableStream sliderFile = getInputStream(sliderResource);
-            SerializableStream interfereSliderFile = verificationCodeProperties.getInterfereNum() > 0 ? getInputStream(interfereResource) : null;
+            SerializableStream interfereSliderFile = verificationSetting.getInterfereNum() > 0 ? getInputStream(interfereResource) : null;
             //生成数据
             Map<String, Object> resultMap = SliderImageUtil.pictureTemplatesCut(
                     sliderFile, interfereSliderFile, originalFile,
-                    verificationCodeProperties.getWatermark(), verificationCodeProperties.getInterfereNum());
-            //生成验证参数 有效时间 默认600秒，可以自行配置
-            cache.put(cacheKey(verificationEnums, uuid), resultMap.get("randomX"), verificationCodeProperties.getEffectiveTime());
+                    verificationSetting.getWatermark(), verificationSetting.getInterfereNum());
+            //生成验证参数 有效时间
+            cache.put(cacheKey(verificationEnums, uuid), resultMap.get("randomX"), verificationSetting.getEffectiveTime());
             resultMap.put("key", cacheKey(verificationEnums, uuid));
-            resultMap.put("effectiveTime", verificationCodeProperties.getEffectiveTime());
+            resultMap.put("effectiveTime", verificationSetting.getEffectiveTime());
             //移除横坐标移动距离
             resultMap.remove("randomX");
             return resultMap;
@@ -101,29 +106,6 @@ public class VerificationServiceImpl implements VerificationService {
             log.error("生成验证码失败", e);
             throw new ServiceException(ResultCode.ERROR);
         }
-    }
-
-    /**
-     * 根据网络地址，获取源文件
-     * 这里简单说一下，这里是将不可序列化的inputstream序列化对象，存入redis缓存
-     *
-     * @param originalResource
-     * @return
-     */
-    private SerializableStream getInputStream(String originalResource) throws Exception {
-
-        Object object = cache.get(CachePrefix.VERIFICATION_IMAGE.getPrefix() + originalResource);
-        if (object != null) {
-            return (SerializableStream) object;
-        }
-        if (StringUtils.isNotEmpty(originalResource)) {
-            URL url = new URL(originalResource);
-            InputStream inputStream = url.openStream();
-            SerializableStream serializableStream = new SerializableStream(inputStream);
-            cache.put(CachePrefix.VERIFICATION_IMAGE.getPrefix() + originalResource, serializableStream);
-            return serializableStream;
-        }
-        return null;
     }
 
     /**
@@ -140,13 +122,17 @@ public class VerificationServiceImpl implements VerificationService {
             throw new ServiceException(ResultCode.VERIFICATION_CODE_INVALID);
         }
         log.debug("{}{}", randomX, xPos);
+        VerificationSetting verificationSetting = getVerificationSetting();
         //验证结果正确 && 删除标记成功
-        if (Math.abs(randomX - xPos) < verificationCodeProperties.getFaultTolerant() && cache.remove(cacheKey(verificationEnums, uuid))) {
+        if (xPos != null
+                && Math.abs(randomX - xPos) < verificationSetting.getFaultTolerant()
+                && cache.remove(cacheKey(verificationEnums, uuid))) {
             //验证成功，则记录验证结果 验证有效时间与验证码创建有效时间一致
-            cache.put(cacheResult(verificationEnums, uuid), true, verificationCodeProperties.getEffectiveTime());
+            cache.put(cacheResult(verificationEnums, uuid), true, verificationSetting.getEffectiveTime());
             return true;
         }
-        throw new ServiceException(ResultCode.VERIFICATION_ERROR);
+        cache.remove(cacheKey(verificationEnums, uuid));
+        return false;
     }
 
     /**
@@ -158,6 +144,12 @@ public class VerificationServiceImpl implements VerificationService {
      */
     @Override
     public boolean check(String uuid, VerificationEnums verificationEnums) {
+        VerificationSetting verificationSetting = getVerificationSetting();
+        // 本地 all-in-one 验收环境可通过配置跳过登录滑块，普通部署默认关闭。
+        if (VerificationEnums.LOGIN.equals(verificationEnums)
+                && Boolean.TRUE.equals(verificationSetting.getLoginBypassEnabled())) {
+            return true;
+        }
         //如果有校验标记，则返回校验结果
         if (Boolean.TRUE.equals(cache.remove(cacheResult(verificationEnums, uuid)))) {
             return true;
@@ -217,11 +209,12 @@ public class VerificationServiceImpl implements VerificationService {
             //获取缓存中的资源
             SerializableStream originalFile = getInputStream(originalResource);
             SerializableStream sliderFile = getInputStream(sliderResource);
+            VerificationSetting verificationSetting = getVerificationSetting();
             //生成数据
             SliderImageUtil.pictureTemplatesCut(
                     sliderFile, sliderFile, originalFile,
-                    verificationCodeProperties.getWatermark(),
-                    verificationCodeProperties.getInterfereNum()
+                    verificationSetting.getWatermark(),
+                    verificationSetting.getInterfereNum()
             );
         } catch (Exception e) {
             throw new ServiceException("当前图片不符合规则，请上传正确格式的图片！");
@@ -229,5 +222,58 @@ public class VerificationServiceImpl implements VerificationService {
         return true;
     }
 
-}
+    /**
+     * 获取验证码设置（优先从系统设置读取，若未配置则使用默认设置）
+     */
+    private VerificationSetting getVerificationSetting() {
+        SettingService settingService = settingServiceProvider == null ? null : settingServiceProvider.getIfAvailable();
+        if (settingService != null) {
+            try {
+                Setting setting = settingService.get(SettingEnum.VERIFICATION_SETTING.name());
+                if (setting != null && CharSequenceUtil.isNotBlank(setting.getSettingValue())) {
+                    return JSONUtil.toBean(setting.getSettingValue(), VerificationSetting.class);
+                }
+            } catch (Exception e) {
+                log.error("获取验证码系统设置失败，使用默认配置", e);
+            }
+        }
+        return new VerificationSetting();
+    }
 
+    /**
+     * 根据网络地址，获取源文件
+     * 这里是将不可序列化的 InputStream 转为可序列化对象，存入 Redis 缓存
+     *
+     * @param originalResource 图片地址
+     * @return 可序列化流对象
+     */
+    private SerializableStream getInputStream(String originalResource) throws Exception {
+        Object object = cache.get(CachePrefix.VERIFICATION_IMAGE.getPrefix() + originalResource);
+        if (object != null) {
+            // SpringBoot3兼容性：处理JSONObject类型转换问题
+            if (object instanceof cn.hutool.json.JSONObject) {
+                cn.hutool.json.JSONObject jsonObject = (cn.hutool.json.JSONObject) object;
+                String base64 = jsonObject.getStr("base64");
+                if (base64 != null) {
+                    SerializableStream stream = new SerializableStream();
+                    stream.setBase64(base64);
+                    return stream;
+                }
+            } else if (object instanceof SerializableStream) {
+                return (SerializableStream) object;
+            } else {
+                log.warn("Unexpected cache object type: {}, clearing cache for key: {}",
+                        object.getClass().getName(), CachePrefix.VERIFICATION_IMAGE.getPrefix() + originalResource);
+                cache.remove(CachePrefix.VERIFICATION_IMAGE.getPrefix() + originalResource);
+            }
+        }
+        if (StringUtils.isNotEmpty(originalResource)) {
+            URL url = URI.create(originalResource).toURL();
+            InputStream inputStream = url.openStream();
+            SerializableStream serializableStream = new SerializableStream(inputStream);
+            cache.put(CachePrefix.VERIFICATION_IMAGE.getPrefix() + originalResource, serializableStream);
+            return serializableStream;
+        }
+        return null;
+    }
+}
