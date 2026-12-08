@@ -146,11 +146,6 @@ jobs:
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: >-
-            framework/target/site/jacoco/jacoco.xml,
-            plugins/lilishop-plugin-oss-cloud/target/site/jacoco/jacoco.xml,
-            manager-api/target/site/jacoco/jacoco.xml,
-            buyer-api/target/site/jacoco/jacoco.xml,
-            im-api/target/site/jacoco/jacoco.xml
+          files: framework/target/site/jacoco/jacoco.xml,plugins/lilishop-plugin-oss-cloud/target/site/jacoco/jacoco.xml,manager-api/target/site/jacoco/jacoco.xml,buyer-api/target/site/jacoco/jacoco.xml,im-api/target/site/jacoco/jacoco.xml
           disable_search: true
           fail_ci_if_error: false
