@@ -141,9 +141,10 @@ public class CategoryServiceImpl implements CategoryService {
 
     @Override
     public List<CategoryVO> getStoreCategory(String[] categories) {
-        List<String> arr = Arrays.asList(categories.clone());
+        // Optimize: Convert array to HashSet for O(1) lookup instead of O(N) List.contains() in stream filter
+        Set<String> categorySet = new HashSet<>(Arrays.asList(categories));
         return categoryTree().stream()
-                .filter(item -> arr.contains(item.getId())).collect(Collectors.toList());
+                .filter(item -> categorySet.contains(item.getId())).collect(Collectors.toList());
     }
 
     @Override
